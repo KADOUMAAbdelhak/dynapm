@@ -105,7 +105,7 @@ def stage_global(args):
             p, log = run_fold(g, fold, args.policy, tau0=tau0, end=end, residual=not args.absolute,
                               params=({"objective": args.objective} if args.objective else None),
                               threads=args.threads, adwin_delta=args.delta, budget=budgets.get((group, fold)),
-                              scale=args.scale)
+                              scale=args.scale, inst_frac=args.inst_frac, min_gap_h=args.min_gap_h)
             preds.update({k: v for k, v in p.items() if k in dev})
             logs.append(dict(group=group, fold=fold, tau0=tau0, end=end, **log))
             print(group, fold, args.policy, "fits", len(log["retrain_times"]), "fit_wall", round(sum(log["fit_wall_s"]), 1), flush=True)
@@ -197,6 +197,8 @@ def main():
     ap.add_argument("--scale", action="store_true", help="bootstrap-standardise instances in the global model")
     ap.add_argument("--objective", help="LightGBM objective for the global model (e.g. regression_l1)")
     ap.add_argument("--delta", type=float, default=0.01)
+    ap.add_argument("--inst-frac", type=float, default=0.1, help="drift_inst: fraction of served instances alarmed")
+    ap.add_argument("--min-gap-h", type=float, default=24, help="drift_inst: minimum hours between retrainings")
     ap.add_argument("--budget-from")
     ap.add_argument("--globals", nargs="*")
     ap.add_argument("--local-grid", default="[]")

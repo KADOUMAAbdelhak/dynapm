@@ -127,7 +127,7 @@ def _synthetic_items(n=20, hours=24 * 20, seed=0):
     return items
 
 
-@pytest.mark.parametrize("policy", ["never", "daily", "drift"])
+@pytest.mark.parametrize("policy", ["never", "daily", "drift", "drift_inst"])
 def test_global_cross_fitting_is_causal_and_fold_separated(policy):
     from dynapm.v2.global_model import run_fold, DAY_MIN
     items = _synthetic_items()
@@ -212,3 +212,30 @@ def test_global_scaled_mode_is_causal():
         if c.fold == 0:
             sel = c.t <= cut
             np.testing.assert_allclose(pa[c.key]["cpu"][1][sel], pb[c.key]["cpu"][1][sel], equal_nan=True)
+
+
+def test_global_instance_drift_with_zero_threshold_equals_daily():
+    """With inst_frac=0 and a 24 h gap the instance-level trigger must retrain exactly daily."""
+    from dynapm.v2.global_model import run_fold, DAY_MIN
+    items = _synthetic_items()
+    tau0 = int(items[0].t[0]) + 7 * DAY_MIN
+    end = int(items[0].t[-1])
+    kw = dict(tau0=tau0, end=end, threads=1, params=dict(n_estimators=20))
+    pa, la = run_fold(items, 0, "daily", **kw)
+    pb, lb = run_fold(items, 0, "drift_inst", inst_frac=0.0, min_gap_h=24, **kw)
+    assert la["retrain_times"] == lb["retrain_times"]
+    for k in pa:
+        for r in ("cpu", "mem"):
+            np.testing.assert_allclose(pa[k][r][1], pb[k][r][1], equal_nan=True)
+
+
+def test_global_instance_drift_respects_minimum_gap():
+    """Retrainings under the instance-level trigger are at least the minimum gap apart."""
+    from dynapm.v2.global_model import run_fold, DAY_MIN
+    items = _synthetic_items(hours=24 * 30)
+    tau0 = int(items[0].t[0]) + 7 * DAY_MIN
+    end = int(items[0].t[-1])
+    kw = dict(tau0=tau0, end=end, threads=1, params=dict(n_estimators=20), inst_frac=0.0, min_gap_h=24)
+    _, la = run_fold(items, 0, "drift_inst", **kw)
+    assert len(la["retrain_times"]) > 3
+    assert all(b - a >= DAY_MIN for a, b in zip(la["retrain_times"], la["retrain_times"][1:]))

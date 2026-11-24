@@ -108,7 +108,8 @@ def _stack(items, sel):
 
 
 def run_fold(items: list, fold: int, policy: str, *, tau0: int, end: int, residual=True, params=None,
-             threads=8, adwin_delta=0.01, budget=None, incremental_rounds=30, scale=False):
+             threads=8, adwin_delta=0.01, budget=None, incremental_rounds=30, scale=False,
+             inst_frac=0.1, min_gap_h=24):
     """Train/predict for one group and fold. Returns {key: {resource: (mean@D, p95@D)}} and a log.
 
     With scale=True every instance is standardised by its own bootstrap (mu, sd) before
@@ -156,6 +157,8 @@ def run_fold(items: list, fold: int, policy: str, *, tau0: int, end: int, residu
                 preds[c.key][r][0][sel], preds[c.key][r][1][sel] = out[r]
         log["predict_cpu_s"] += time.process_time() - c0
 
+    if policy == "drift_inst":
+        return _drift_inst(fit, served, preds, log, tau0, end, adwin_delta, inst_frac, min_gap_h, original, scale)
     if policy != "drift":
         from dynapm.v2.policy import schedule
         # schedule() works in slots of 5 min; convert by using minutes directly with DAY=288*5
@@ -196,6 +199,53 @@ def run_fold(items: list, fold: int, policy: str, *, tau0: int, end: int, residu
             if h - last >= DAY_MIN:
                 fit(int(h)); last = int(h)
                 det = {r: rdrift.ADWIN(delta=adwin_delta) for r in RESOURCES}
+    return _unscale(preds, original, scale), log
+
+
+def _drift_inst(fit, served, preds, log, tau0, end, adwin_delta, inst_frac, min_gap_h, original, scale):
+    """Instance-level drift trigger for the fold's global model.
+
+    One ADWIN per served instance and resource monitors d = |pred p95 - truth p95| - persistence AE
+    at hourly origins. At calendar hour h it receives the origin in (h - 24 h - 1 h, h - 24 h], whose
+    truth is complete at h, and only if that forecast came from the current model version
+    (origin >= last training time). An instance is "alarmed" once ADWIN detects a change with an
+    increased mean. The fold retrains when at least `inst_frac` of its served instances are
+    alarmed since the last training and at least `min_gap_h` hours have passed; detectors and
+    flags are then reset.
+    """
+    from river import drift as rdrift
+    fit(tau0)
+    last = tau0
+    orig = []
+    for c in served:
+        o = np.nonzero(c.is_origin)[0]
+        orig.append((o, c.t[o]))
+    new_det = lambda: [{r: rdrift.ADWIN(delta=adwin_delta) for r in RESOURCES} for _ in served]
+    det, flag = new_det(), np.zeros(len(served), bool)
+    log["alarm_fracs"] = []
+    for h in range(tau0 + DAY_MIN, end, 60):
+        c0 = time.process_time()
+        for i, c in enumerate(served):
+            o, to = orig[i]
+            j = np.searchsorted(to, h - DAY_MIN, side="right") - 1
+            if j < 0 or to[j] <= h - DAY_MIN - 60 or to[j] < last:
+                continue
+            k = o[j]
+            for r in RESOURCES:
+                d = abs(preds[c.key][r][1][k] - c.truth[r][1][k]) - c.persist_ae[r][k]
+                if not np.isfinite(d):
+                    continue
+                before = det[i][r].estimation
+                det[i][r].update(float(d))
+                if det[i][r].drift_detected and det[i][r].estimation > before and not flag[i]:
+                    flag[i] = True
+                    log["alarms"] += 1
+        log["detector_cpu_s"] += time.process_time() - c0
+        frac = float(flag.mean()) if len(served) else 0.0
+        if frac >= inst_frac and h - last >= min_gap_h * 60:
+            log["alarm_fracs"].append(frac)
+            fit(int(h)); last = int(h)
+            det, flag = new_det(), np.zeros(len(served), bool)
     return _unscale(preds, original, scale), log
 
 
