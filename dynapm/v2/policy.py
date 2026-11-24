@@ -284,6 +284,29 @@ def gated_replay(P: Prepared, forecasts: dict, cfg: GateConfig, **kw):
     return rep, sel
 
 
+def random_switch_scores(P: Prepared, forecasts: dict, cfg: GateConfig, switches: dict, draws: int = 5):
+    """Random-switch control (analysis-only counterfactual, like budget matching).
+
+    For each selection key, the same number of switches as the gate made on this instance is
+    placed at commit slots drawn uniformly without replacement; each switch moves to a
+    uniformly drawn other available candidate. Seeds depend only on the instance key and the
+    draw index. Returns the mean of the scores over `draws` draws.
+    """
+    import hashlib
+    from dynapm.v2.simulate import score
+    slots = np.array([c for c, _ in P.commits], dtype=int)
+    base_seed = int(hashlib.sha256(repr(P.arr.key).encode()).hexdigest(), 16) % 2**32
+    out = []
+    for d in range(draws):
+        rng = np.random.default_rng([base_seed, d])
+        rc = {k: set(rng.choice(slots, size=min(int(n), len(slots)), replace=False).tolist()) for k, n in switches.items()}
+        rep, sel = gated_replay(P, forecasts, cfg, random_control=rc, seed=[base_seed, d, 1])
+        sc = score(P.arr, rep); sc["switches"] = int(sum(sel["switches"].values()))
+        out.append(sc)
+    keys = [k for k, v in out[0].items() if isinstance(v, (int, float, np.floating, np.integer))]
+    return {k: float(np.mean([o[k] for o in out])) for k in keys}
+
+
 def single_replay(P: Prepared, fc: dict):
     """One candidate alone; falls back to persistence where it is unavailable."""
     def content(s):

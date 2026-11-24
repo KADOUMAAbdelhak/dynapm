@@ -116,7 +116,7 @@ def stage_global(args):
 
 
 def _eval_vm(job):
-    key, globals_, gate_grid, local_grid, ewma_hl = job
+    key, globals_, gate_grid, local_grid, ewma_hl, random_switch = job
     from dynapm.v2 import policy as P, simulate as S
     pr = _prepared(key, ewma_hl)
     rows, costs = [], []
@@ -149,8 +149,8 @@ def _eval_vm(job):
         r = S.score(a, rep)
         r.update(switches=int(sum(sel["switches"].values())))
         rows.append(dict(method=f"gated:{gcfg_name}", **r))
-        if gcfg_name.endswith("#oracle"):
-            pass
+        if random_switch:
+            rows.append(dict(method=f"random_switch:{gcfg_name}", **P.random_switch_scores(pr, use, cfg, sel["switches"])))
     oracle_set = {n: fc[n] for n in fc}
     rows.append(dict(method="oracle:all", **P.oracle_scores(pr, oracle_set)))
     for r in rows:
@@ -175,7 +175,7 @@ def stage_eval(args):
         gate_grid.append((spec["name"], spec["cands"], cfg))
     out = OUT / "eval" / args.tag; out.mkdir(parents=True, exist_ok=False)
     t0 = time.time()
-    jobs = [(k, globals_, gate_grid, local_grid, args.ewma_half_life) for k in _dev_keys()]
+    jobs = [(k, globals_, gate_grid, local_grid, args.ewma_half_life, args.random_switch) for k in _dev_keys()]
     with ProcessPoolExecutor(args.workers) as ex:
         res = list(ex.map(_eval_vm, jobs))
     rows = [r for rr, _ in res for r in rr]; costs = [c for _, cc in res for c in cc]
@@ -204,6 +204,7 @@ def main():
     ap.add_argument("--local-grid", default="[]")
     ap.add_argument("--gate-grid", default="[]")
     ap.add_argument("--ewma-half-life", type=float, default=2.0)
+    ap.add_argument("--random-switch", action="store_true", help="add the random-switch control for each gate config")
     args = ap.parse_args()
     {"compact": stage_compact, "global": stage_global, "eval": stage_eval}[args.stage](args)
 

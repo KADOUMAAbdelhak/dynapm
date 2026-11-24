@@ -239,3 +239,18 @@ def test_global_instance_drift_respects_minimum_gap():
     _, la = run_fold(items, 0, "drift_inst", **kw)
     assert len(la["retrain_times"]) > 3
     assert all(b - a >= DAY_MIN for a, b in zip(la["retrain_times"], la["retrain_times"][1:]))
+
+
+def test_random_switch_control_matches_switch_count_and_is_reproducible(pair):
+    """The random-switch control makes exactly the gate's switch count and is seeded by instance."""
+    a, _, _ = pair
+    pa = P.prepare(a, ewma_half_life_days=1.0)
+    cfg = P.GateConfig(K=168, margin=0.0, n_min=72, rule="dominance")
+    fc = {n: pa.fixed[n] for n in ("persist", "weekly", "blend", "ewma")}
+    _, sel = P.gated_replay(pa, fc, cfg)
+    ra = P.random_switch_scores(pa, fc, cfg, sel["switches"], draws=2)
+    rb = P.random_switch_scores(pa, fc, cfg, sel["switches"], draws=2)
+    assert ra == rb
+    want = sum(min(n, len(pa.commits)) for n in sel["switches"].values())
+    assert 0 < ra["switches"] <= want              # a drawn slot is skipped only if one candidate is available
+    assert ra["switches"] >= want - 1
