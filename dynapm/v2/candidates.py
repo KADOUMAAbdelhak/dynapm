@@ -160,7 +160,8 @@ class Learner:
         p = dict(n_estimators=self.params.get("n_estimators", 150), learning_rate=self.params.get("learning_rate", 0.05),
                  num_leaves=self.params.get("num_leaves", 15), min_child_samples=self.params.get("min_child_samples", 20),
                  subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
-                 n_jobs=self.threads, random_state=20251122, verbose=-1)
+                 n_jobs=self.threads, random_state=20251122, verbose=-1,
+                 objective=self.params.get("objective", "regression"))
         return lgb.LGBMRegressor(**p)
 
     @staticmethod

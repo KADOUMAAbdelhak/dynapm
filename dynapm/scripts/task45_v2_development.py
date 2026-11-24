@@ -103,6 +103,7 @@ def stage_global(args):
         tau0 = (start + 7 * DAY_MIN) // 60 * 60
         for fold in range(N_FOLDS):
             p, log = run_fold(g, fold, args.policy, tau0=tau0, end=end, residual=not args.absolute,
+                              params=({"objective": args.objective} if args.objective else None),
                               threads=args.threads, adwin_delta=args.delta, budget=budgets.get((group, fold)),
                               scale=args.scale)
             preds.update({k: v for k, v in p.items() if k in dev})
@@ -194,6 +195,7 @@ def main():
     ap.add_argument("--policy", default="never")
     ap.add_argument("--absolute", action="store_true")
     ap.add_argument("--scale", action="store_true", help="bootstrap-standardise instances in the global model")
+    ap.add_argument("--objective", help="LightGBM objective for the global model (e.g. regression_l1)")
     ap.add_argument("--delta", type=float, default=0.01)
     ap.add_argument("--budget-from")
     ap.add_argument("--globals", nargs="*")
