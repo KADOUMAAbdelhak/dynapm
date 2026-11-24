@@ -30,12 +30,12 @@ def _dev_keys():
     return [(t, str(v)) for t, v in PERMANENT_PILOT_EXCLUSIONS]
 
 
-def _prepared(key):
+def _prepared(key, ewma_half_life_days=2.0):
     from dynapm.eval.replay import prepare_vm_inputs
     from dynapm.v2.arrays import build_arrays
     from dynapm.v2 import policy as P
     inp = prepare_vm_inputs(key[0], key[1], repo_root=REPO, with_predictors=False, with_residuals=False)
-    return P.prepare(build_arrays(inp, key))
+    return P.prepare(build_arrays(inp, key), ewma_half_life_days=ewma_half_life_days)
 
 
 def _compact(key):
@@ -50,11 +50,20 @@ def _sha(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
-def _manifest(out: Path, args, extra):
+def _source_state():
     head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "--untracked-files=no"],
                            capture_output=True, text=True).stdout.strip()
-    m = dict(classification=DEV_TAG, args=vars(args), source_commit=head, source_dirty=bool(dirty),
+    return head, bool(dirty)
+
+
+START_STATE = _source_state()      # recorded when the run starts, not when it finishes
+
+
+def _manifest(out: Path, args, extra):
+    head, dirty = START_STATE
+    m = dict(classification=DEV_TAG, args=vars(args), source_commit_at_start=head, source_dirty_at_start=dirty,
+             source_commit_at_end=_source_state()[0],
              python=platform.python_version(), machine=platform.machine(), finished=time.time(),
              outputs={p.name: _sha(p) for p in sorted(out.iterdir()) if p.name != "manifest.json"}, **extra)
     (out / "manifest.json").write_text(json.dumps(m, indent=1, default=str))
@@ -107,15 +116,22 @@ def stage_global(args):
 def _eval_vm(job):
     key, globals_, gate_grid, local_grid, ewma_hl = job
     from dynapm.v2 import policy as P, simulate as S
-    pr = _prepared(key)
+    pr = _prepared(key, ewma_hl)
     rows, costs = [], []
     a = pr.arr
     for m in ("static", "static_24h", "pw_12h", "pw_6h", "pw_3h", "full_rewrite"):
         rows.append(dict(method=m, **S.score(a, S.baseline(a, m))))
     fc = {n: pr.fixed[n] for n in pr.fixed}
+    drift_counts = {}
     for kind, pol, kw in local_grid:
+        kw = dict(kw)
         name = f"{kind}_local[{pol}{'' if not kw else ','+','.join(f'{k}={v}' for k,v in kw.items())}]"
+        if pol == "budget":                      # same number of retrainings as this instance's drift run
+            src = kw.pop("from")
+            kw["budget"] = drift_counts[(kind, src)]
         pm, pq, log = P.run_local(pr, kind, pol, **kw)
+        if pol == "drift":
+            drift_counts[(kind, name)] = max(0, len(log["retrain_slots"]) - 1)
         fc[name] = {r: (pm[r], pq[r]) for r in ("cpu", "mem")}
         costs.append(dict(candidate=name, retrains=len(log["retrain_slots"]), alarms=log["alarms"],
                           fit_cpu_s=log["fit_cpu_s"], predict_cpu_s=log["predict_cpu_s"],
