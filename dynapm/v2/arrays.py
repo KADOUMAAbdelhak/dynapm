@@ -95,3 +95,30 @@ def build_arrays(inputs, key) -> InstanceArrays:
         stream_obs=np.array([sl(t) for t in inputs.observations.index], dtype=int),
         reads=reads, truth_rows=inputs.ground_truth.copy(),
         extra=dict(bootstrap=inputs.bootstrap, info=inputs.info))
+
+
+def arrays_from_series(key, start, cpu, mem, boot_slots: int) -> InstanceArrays:
+    """Live adapter: per-slot series (five-minute trace slots) -> InstanceArrays.
+
+    The first `boot_slots` slots are the bootstrap (warm-up history); thresholds are frozen
+    from them. No reads or truth rows are attached (live scoring happens downstream).
+    """
+    grid = pd.date_range(pd.Timestamp(start), periods=len(cpu), freq=SAMPLE_STEP)
+    vals = {"cpu": np.asarray(cpu, float), "mem": np.asarray(mem, float)}
+    fin = {r: np.isfinite(v) for r, v in vals.items()}
+    paired = fin["cpu"] & fin["mem"]
+    from dynapm.core.discretization import compute_thresholds
+    boot = pd.DataFrame({CPU_T: vals["cpu"][:boot_slots], MEM_T: vals["mem"][:boot_slots]}, index=grid[:boot_slots]).dropna()
+    th = {"cpu": compute_thresholds(boot, CPU_T), "mem": compute_thresholds(boot, MEM_T)}
+    obs = np.nonzero(paired)[0]
+    return InstanceArrays(
+        key=key, grid=grid, values=vals, paired=paired,
+        trail24={r: rolling_stats(vals[r], DAY) for r in RESOURCES},
+        trail6={r: rolling_stats(vals[r], 72) for r in RESOURCES},
+        truth24={r: rolling_stats(np.where(paired, vals[r], np.nan), DAY) for r in RESOURCES},
+        paired_count24=pd.Series(paired.astype(float)).rolling(DAY, min_periods=1).sum().to_numpy(),
+        hist96={r: pd.Series(fin[r].astype(float)).rolling(FEATURE_HISTORY_SLOTS, min_periods=FEATURE_HISTORY_SLOTS)
+                .sum().eq(FEATURE_HISTORY_SLOTS).to_numpy() for r in RESOURCES},
+        thresholds=th, boot_last=int(obs[obs < boot_slots][-1]), stream_first=int(boot_slots),
+        stream_obs=obs[obs >= boot_slots], reads=np.array([], dtype=int), truth_rows=pd.DataFrame(),
+        extra={})

@@ -1,0 +1,45 @@
+# Durable, multi-consumer application profile (static + forecast-valued dynamic fields).
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: applicationprofiles.dynapm.io}
+spec:
+  group: dynapm.io
+  scope: Namespaced
+  names: {plural: applicationprofiles, singular: applicationprofile, kind: ApplicationProfile, shortNames: [aprof]}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      additionalPrinterColumns:
+        - {name: CPU-P95, type: string, jsonPath: .status.dynamic.cpu_p95}
+        - {name: CPU-CLASS, type: string, jsonPath: .status.dynamic.cpu_class}
+        - {name: METHOD, type: string, jsonPath: .spec.method}
+        - {name: REFRESHED, type: string, jsonPath: .status.refreshed_at}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                service: {type: string}
+                method: {type: string}           # static-appd | pw-6h | dynapm-v2
+                static:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              properties:
+                dynamic:
+                  type: object
+                  properties:
+                    cpu_class: {type: string}
+                    memory_class: {type: string}
+                    cpu_p95: {type: string}        # cores, forecast of next 24 trace-hours
+                    memory_p95: {type: string}     # bytes
+                provenance:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                refreshed_at: {type: string}
+                refresh_count: {type: integer}
