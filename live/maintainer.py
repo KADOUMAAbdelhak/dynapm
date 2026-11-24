@@ -1,0 +1,246 @@
+"""Live profile maintainer and LCM consumers for the emulated cloud-edge testbed.
+
+Runs as a management-plane process (outside the cluster's capacity; its own CPU and
+memory are measured). Every compressed refresh tick it:
+  1. reads per-pod CPU (cores) and memory working set (bytes) from Prometheus at
+     trace-slot resolution, for the slots elapsed since the previous tick;
+  2. appends them to the service's history (warm-up history + live slots);
+  3. computes the method's profile content with the validated replay code
+     (`dynapm.v2`), using only slots up to now;
+  4. writes the ApplicationProfile status (dynamic fields + provenance);
+  5. calls the consumers: sizing (in-place resize) and placement (edge or cloud).
+All actions and their latencies are logged as JSON lines.
+"""
+from __future__ import annotations
+
+import argparse, json, math, os, resource, subprocess, sys, threading, time
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from dynapm.v2.arrays import arrays_from_series, DAY            # noqa: E402
+from dynapm.v2 import simulate as S, policy as P, candidates as C  # noqa: E402
+
+KUBECTL = str(Path.home() / "dynapm/.local-tools/system-v1/bin/kubectl")
+CONTAINER = {"redis-cart": "redis"}            # all other Online Boutique containers are named "server"
+REFRESH_SLOTS = 72                             # 6 trace-hours
+
+
+def kubectl(ctx, *args, input=None, check=True):
+    r = subprocess.run([KUBECTL, "--context", ctx, *args], input=input, capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(r.stderr.strip()[:400])
+    return r.stdout
+
+
+def prom_range(url, query, start, end, step):
+    q = urlencode(dict(query=query, start=f"{start:.3f}", end=f"{end:.3f}", step=f"{step:.4f}"))
+    with urlopen(f"{url}/api/v1/query_range?{q}", timeout=30) as r:
+        data = json.load(r)["data"]["result"]
+    return data
+
+
+def service_of(pod: str) -> str:
+    return pod.rsplit("-", 2)[0]
+
+
+@dataclass
+class ServiceState:
+    name: str
+    cpu: list
+    mem: list
+    boot_slots: int
+    profile: dict | None = None
+    applied: tuple | None = None                  # (cpu_m, mem_mi) last applied by the sizing consumer
+    tier: str = "cloud"
+    pending_tier: list = field(default_factory=list)
+    last_move_slot: int = -10**9
+
+
+class Maintainer:
+    def __init__(self, a):
+        self.a = a
+        hist = json.loads(Path(a.history).read_text())         # {service: {"cpu": [...], "mem": [...]}}
+        self.start_label = hist.get("_start", "2026-01-01T00:00:00")
+        self.svc = {s: ServiceState(s, list(v["cpu"]), list(v["mem"]), len(v["cpu"]))
+                    for s, v in hist.items() if not s.startswith("_")}
+        self.log = open(a.log, "a")
+        self.t0 = None
+        self.slot = 0
+        self.edge_capacity = a.edge_cpu * a.edge_fill
+
+    def emit(self, **kw):
+        kw["wall"] = time.time()
+        self.log.write(json.dumps(kw, default=float) + "\n"); self.log.flush()
+
+    # ---------------------------------------------------------------- telemetry
+    def pull(self, from_slot, to_slot):
+        s0 = self.t0 + from_slot * self.a.slot_seconds
+        s1 = self.t0 + (to_slot - 1) * self.a.slot_seconds
+        step = self.a.slot_seconds
+        cpu = prom_range(self.a.prom, 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[3s]))', s0, s1, step)
+        mem = prom_range(self.a.prom, 'sum by (pod)(container_memory_working_set_bytes{namespace="ob"})', s0, s1, step)
+        n = to_slot - from_slot
+        for series, key in ((cpu, "cpu"), (mem, "mem")):
+            per = {}
+            for r in series:
+                s = service_of(r["metric"].get("pod", ""))
+                vals = per.setdefault(s, np.full(n, np.nan))
+                for ts, v in r["values"]:
+                    i = int(round((float(ts) - s0) / step))
+                    if 0 <= i < n:
+                        x = float(v)
+                        vals[i] = x if np.isnan(vals[i]) else vals[i] + x   # pods of one service add up
+            for s, st in self.svc.items():
+                getattr(st, key).extend(per.get(s, np.full(n, np.nan)).tolist())
+
+    # ---------------------------------------------------------------- content
+    def content(self, st: ServiceState):
+        a = arrays_from_series(("live", st.name), self.start_label, st.cpu, st.mem, st.boot_slots)
+        now = len(st.cpu) - 1
+        m = self.a.method
+        if m == "static-appd":
+            return S.to_fields(a, S.window_profile(a, a.boot_last, a.boot_last + 1)), {"source": "warm-up"}
+        if m == "pw-6h":
+            return S.to_fields(a, S.window_profile(a, now, DAY)), {"source": "persist"}
+        if m == "dynapm-v2":
+            cfg = json.loads(Path(self.a.v2_config).read_text())
+            return self.dynapm_v2(a, now, cfg)
+        raise ValueError(m)
+
+    def dynapm_v2(self, a, now, cfg):
+        """Frozen v2 configuration applied to history up to `now` (decision at `now` only)."""
+        pr = P.prepare(a, ewma_half_life_days=cfg.get("ewma_half_life_days", 2.0))
+        fc = {n: pr.fixed[n] for n in cfg["fixed_candidates"]}
+        for spec in cfg.get("local_candidates", []):
+            pm, pq, _ = P.run_local(pr, spec["kind"], spec["policy"], **spec.get("kw", {}))
+            fc[spec["name"]] = {r: (pm[r], pq[r]) for r in ("cpu", "mem")}
+        g = P.GateConfig(**cfg["gate"])
+        content, sel = P.gate(pr, fc, g)
+        commits = [c for c, _ in pr.commits if c <= now]
+        if not commits:
+            return S.to_fields(a, S.window_profile(a, a.boot_last, DAY)), {"source": "init"}
+        last = commits[-1]
+        out = None
+        for c in commits:                                      # replay the selector up to now
+            out = content(c)
+        chosen = [x for x in sel["chosen"] if x[0] == last]
+        return S.to_fields(a, out), {"source": "gated", "chosen": chosen}
+
+    # ---------------------------------------------------------------- consumers
+    def write_profile(self, st, fields, prov):
+        body = {"status": {"dynamic": {"cpu_class": fields["cpu_class"], "memory_class": fields["memory_class"],
+                                       "cpu_p95": f"{fields['cpu_p95']:.6f}", "memory_p95": f"{fields['mem_p95']:.0f}"},
+                           "provenance": {"method": self.a.method, **prov}, "refreshed_at": f"{self.slot}"}}
+        kubectl(self.a.context, "-n", "ob", "patch", "applicationprofile", st.name, "--subresource=status",
+                "--type=merge", "-p", json.dumps(body))
+
+    def size(self, st, fields, force=False):
+        cpu = min(self.a.cpu_max, max(self.a.cpu_min, math.ceil(self.a.headroom * fields["cpu_p95"] * 1000 / 10) * 10))
+        mem_mi = min(self.a.mem_max_mi, max(self.a.mem_min_mi,
+                     math.ceil(self.a.headroom * fields["mem_p95"] / 2**20 / 4) * 4))
+        if (cpu, mem_mi) == st.applied and not force:
+            return                                                 # no change, no actuation (churn)
+        st.applied = (cpu, mem_mi)
+        pods = json.loads(kubectl(self.a.context, "-n", "ob", "get", "pods", "-l", f"app={st.name}", "-o", "json"))["items"]
+        for pod in pods:
+            res = {"requests": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}, "limits": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}}
+            patch = {"spec": {"containers": [{"name": CONTAINER.get(st.name, "server"), "resources": res}]}}
+            t = time.time()
+            r = subprocess.run([KUBECTL, "--context", self.a.context, "-n", "ob", "patch", "pod", pod["metadata"]["name"],
+                                "--subresource", "resize", "--type", "strategic", "-p", json.dumps(patch)],
+                               capture_output=True, text=True)
+            self.emit(event="resize", service=st.name, pod=pod["metadata"]["name"], cpu_m=cpu, mem_mi=mem_mi,
+                      ok=r.returncode == 0, err=r.stderr.strip()[:200], api_s=time.time() - t, slot=self.slot)
+
+    def place(self):
+        """Greedy edge placement by fixed priority while forecast CPU fits; hysteresis + dwell."""
+        order = self.a.edge_priority.split(",")
+        used, want = 0.0, {}
+        for s in order:
+            st = self.svc.get(s)
+            if st is None or st.profile is None:
+                continue
+            need = self.a.headroom * st.profile["cpu_p95"]
+            if used + need <= self.edge_capacity:
+                want[s] = "edge"; used += need
+            else:
+                want[s] = "cloud"
+        for s, st in self.svc.items():
+            target = want.get(s, "cloud")
+            st.pending_tier = (st.pending_tier + [target])[-2:]
+            stable = len(st.pending_tier) == 2 and len(set(st.pending_tier)) == 1
+            dwell_ok = self.slot - st.last_move_slot >= 2 * REFRESH_SLOTS
+            if target != st.tier and stable and dwell_ok:
+                self.move(st, target)
+
+    def move(self, st, tier):
+        aff = {"spec": {"template": {"spec": {"nodeSelector": {"dynapm/tier": tier}}}}}
+        t = time.time()
+        kubectl(self.a.context, "-n", "ob", "patch", "deployment", st.name, "--type=merge", "-p", json.dumps(aff))
+        r = subprocess.run([KUBECTL, "--context", self.a.context, "-n", "ob", "rollout", "status", f"deployment/{st.name}",
+                            "--timeout=120s"], capture_output=True, text=True)
+        self.emit(event="move", service=st.name, frm=st.tier, to=tier, ok=r.returncode == 0,
+                  ready_s=time.time() - t, slot=self.slot)
+        st.tier, st.last_move_slot = tier, self.slot
+        if st.profile is not None:
+            self.size(st, st.profile, force=True)              # a new pod starts from the template; re-apply
+
+    # ---------------------------------------------------------------- main loop
+    def run(self):
+        self.t0 = self.a.t0
+        ru0 = resource.getrusage(resource.RUSAGE_SELF)
+        n_slots = self.a.slots
+        tick = 0
+        while tick <= n_slots:
+            due = self.t0 + tick * self.a.slot_seconds + self.a.lag_seconds
+            delay = due - time.time()
+            if delay > 0:
+                time.sleep(delay)
+            if tick:
+                self.pull(tick - REFRESH_SLOTS, tick)
+            self.slot = tick
+            c0, w0 = time.process_time(), time.time()
+            for st in self.svc.values():
+                fields, prov = self.content(st)
+                st.profile = fields
+                self.write_profile(st, fields, prov)
+                self.size(st, fields)
+            if self.a.placement:
+                self.place()
+            self.emit(event="refresh", slot=tick, cpu_s=time.process_time() - c0, wall_s=time.time() - w0)
+            tick += REFRESH_SLOTS
+        ru = resource.getrusage(resource.RUSAGE_SELF)
+        self.emit(event="end", user_s=ru.ru_utime - ru0.ru_utime, sys_s=ru.ru_stime - ru0.ru_stime,
+                  maxrss_bytes=ru.ru_maxrss)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--context", required=True)
+    ap.add_argument("--prom", required=True)
+    ap.add_argument("--history", required=True)
+    ap.add_argument("--method", choices=("static-appd", "pw-6h", "dynapm-v2"), required=True)
+    ap.add_argument("--v2-config")
+    ap.add_argument("--t0", type=float, required=True, help="wall time of live slot 0 (load generator t0)")
+    ap.add_argument("--slots", type=int, required=True)
+    ap.add_argument("--slot-seconds", type=float, default=300 / 288)
+    ap.add_argument("--lag-seconds", type=float, default=3.0, help="wait for the last slot's scrape")
+    ap.add_argument("--headroom", type=float, default=1.2)
+    ap.add_argument("--cpu-min", type=int, default=50); ap.add_argument("--cpu-max", type=int, default=2000)
+    ap.add_argument("--mem-min-mi", type=int, default=32); ap.add_argument("--mem-max-mi", type=int, default=1024)
+    ap.add_argument("--placement", action="store_true")
+    ap.add_argument("--edge-cpu", type=float, default=1.5)
+    ap.add_argument("--edge-fill", type=float, default=0.9)
+    ap.add_argument("--edge-priority", default="frontend,currencyservice,productcatalogservice,cartservice,redis-cart,"
+                    "recommendationservice,adservice,shippingservice,checkoutservice,paymentservice,emailservice")
+    ap.add_argument("--log", required=True)
+    Maintainer(ap.parse_args()).run()
+
+
+if __name__ == "__main__":
+    main()
