@@ -211,6 +211,8 @@ class GateConfig:
     margin: float = 0.05      # J units (persistence-normalised loss)
     n_min: int = 24
     per_field: bool = False
+    rule: str = "combined"     # "combined": J only; "dominance": challenger also no worse on both components
+    w_class: float = 0.5       # weight of the class component in J
     eps_class: float = 0.02
     eps_mae: float = 0.01
 
@@ -231,7 +233,9 @@ def gate(P: Prepared, forecasts: dict, cfg: GateConfig, *, random_control: dict 
         ii = idx[ok][-cfg.K:]
         jc = (np.mean(ce[ii]) + cfg.eps_class) / (np.mean(pce[ii]) + cfg.eps_class)
         jm = (np.mean(ae[ii]) + cfg.eps_mae) / (np.mean(pae[ii]) + cfg.eps_mae)
-        return {"both": 0.5 * jc + 0.5 * jm, "class": jc, "p95": jm}[part]
+        if part == "components":
+            return jc, jm
+        return {"both": cfg.w_class * jc + (1 - cfg.w_class) * jm, "class": jc, "p95": jm}[part]
 
     keys = [(r, part) for r in RESOURCES for part in (("class", "p95") if cfg.per_field else ("both",))]
     incumbent = {k: "persist" for k in keys}
@@ -251,7 +255,11 @@ def gate(P: Prepared, forecasts: dict, cfg: GateConfig, *, random_control: dict 
                 scores = {n: J(n, r, idx, part) for n in avail}
                 inc = incumbent[k] if incumbent[k] in avail else "persist"
                 best = min(scores, key=scores.get) if scores else "persist"
-                if best != inc and scores.get(best, math.inf) < scores.get(inc, math.inf) - cfg.margin:
+                ok = best != inc and scores.get(best, math.inf) < scores.get(inc, math.inf) - cfg.margin
+                if ok and cfg.rule == "dominance" and part == "both" and math.isfinite(scores.get(inc, math.inf)):
+                    bc, bm = J(best, r, idx, "components"); ic, im = J(inc, r, idx, "components")
+                    ok = bc <= ic and bm <= im
+                if ok:
                     incumbent[k] = best; switches[k] += 1
                 else:
                     incumbent[k] = inc
