@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from dynapm.v2.arrays import RESOURCES
-from dynapm.v2.candidates import Learner
+from dynapm.v2.candidates import Learner, feature_names, EWMA_DAYS
 
 MIN = 60                     # seconds per minute (times below are in minutes since epoch)
 DAY_MIN = 24 * 60
@@ -39,6 +39,7 @@ class Compact:
     base: dict               # resource -> (mean, p95) persistence at the slots
     truth: dict              # resource -> (mean, p95) forward truth at origins (NaN elsewhere)
     persist_ae: dict         # resource -> |persist p95 - truth p95| at origins
+    scale: dict = None       # resource -> (mu, sd) from the instance's bootstrap only
 
 
 def compact_from_prepared(P, group: str, identity: str) -> Compact:
@@ -52,8 +53,50 @@ def compact_from_prepared(P, group: str, identity: str) -> Compact:
         tm[is_o] = P.truth[r][0][oi[is_o]]; tq[is_o] = P.truth[r][1][oi[is_o]]
         truth[r] = (tm, tq)
         pae[r] = np.abs(P.fixed["persist"][r][1] - tq)
+    scale = {}
+    for r in RESOURCES:
+        v = arr.values[r][:arr.boot_last + 1]
+        v = v[np.isfinite(v)]
+        mu = float(v.mean()) if len(v) else 0.0
+        sd = float(v.std()) if len(v) else 1.0
+        scale[r] = (mu, max(sd, 0.01 * abs(mu), 1e-3))
     return Compact(P.arr.key, group, fold_of(identity), t, is_o, P.X.astype(np.float32),
-                   {r: P.base[r] for r in RESOURCES}, truth, pae)
+                   {r: P.base[r] for r in RESOURCES}, truth, pae, scale)
+
+
+_NAMES = None
+
+
+def _col_roles():
+    """Per feature column: (resource, 'level' | 'spread') or None (calendar)."""
+    global _NAMES
+    if _NAMES is None:
+        roles = []
+        for n in feature_names():
+            r = n.split("_")[0]
+            if r not in RESOURCES:
+                roles.append(None)
+            elif n.endswith("_std") or n.endswith("slope7"):
+                roles.append((r, "spread"))
+            else:
+                roles.append((r, "level"))
+        _NAMES = roles
+    return _NAMES
+
+
+def scaled(c: "Compact"):
+    """Bootstrap-standardised copy of features, truth and base (scale-free global learning)."""
+    X = c.X.astype(np.float64).copy()
+    for j, role in enumerate(_col_roles()):
+        if role is None:
+            continue
+        mu, sd = c.scale[role[0]]
+        X[:, j] = (X[:, j] - mu) / sd if role[1] == "level" else X[:, j] / sd
+    tr = {r: tuple((v - c.scale[r][0]) / c.scale[r][1] for v in c.truth[r]) for r in RESOURCES}
+    ba = {r: tuple((v - c.scale[r][0]) / c.scale[r][1] for v in c.base[r]) for r in RESOURCES}
+    pae = {r: c.persist_ae[r] / c.scale[r][1] for r in RESOURCES}
+    from dataclasses import replace
+    return replace(c, X=X.astype(np.float32), truth=tr, base=ba, persist_ae=pae)
 
 
 def _stack(items, sel):
@@ -65,8 +108,14 @@ def _stack(items, sel):
 
 
 def run_fold(items: list, fold: int, policy: str, *, tau0: int, end: int, residual=True, params=None,
-             threads=8, adwin_delta=0.01, budget=None, incremental_rounds=30):
-    """Train/predict for one group and fold. Returns {key: {resource: (mean@D, p95@D)}} and a log."""
+             threads=8, adwin_delta=0.01, budget=None, incremental_rounds=30, scale=False):
+    """Train/predict for one group and fold. Returns {key: {resource: (mean@D, p95@D)}} and a log.
+
+    With scale=True every instance is standardised by its own bootstrap (mu, sd) before
+    pooling, and predictions are mapped back to the instance's units."""
+    original = {c.key: c for c in items}
+    if scale:
+        items = [scaled(c) for c in items]
     pool = [c for c in items if c.fold != fold]
     served = [c for c in items if c.fold == fold]
     Xp, Yp, Bp, tp = _stack(pool, lambda c: c.is_origin)
@@ -113,7 +162,7 @@ def run_fold(items: list, fold: int, policy: str, *, tau0: int, end: int, residu
         times = _schedule_minutes(policy, tau0, end, budget)
         for tau in times:
             fit(tau)
-        return preds, log
+        return _unscale(preds, original, scale), log
 
     from river import drift as rdrift
     fit(tau0)
@@ -147,7 +196,17 @@ def run_fold(items: list, fold: int, policy: str, *, tau0: int, end: int, residu
             if h - last >= DAY_MIN:
                 fit(int(h)); last = int(h)
                 det = {r: rdrift.ADWIN(delta=adwin_delta) for r in RESOURCES}
-    return preds, log
+    return _unscale(preds, original, scale), log
+
+
+def _unscale(preds, original, scale):
+    if not scale:
+        return preds
+    out = {}
+    for k, p in preds.items():
+        sc = original[k].scale
+        out[k] = {r: tuple(v * sc[r][1] + sc[r][0] for v in p[r]) for r in p}
+    return out
 
 
 def _schedule_minutes(policy, tau0, end, budget):

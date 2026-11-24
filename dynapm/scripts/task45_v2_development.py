@@ -103,7 +103,8 @@ def stage_global(args):
         tau0 = (start + 7 * DAY_MIN) // 60 * 60
         for fold in range(N_FOLDS):
             p, log = run_fold(g, fold, args.policy, tau0=tau0, end=end, residual=not args.absolute,
-                              threads=args.threads, adwin_delta=args.delta, budget=budgets.get((group, fold)))
+                              threads=args.threads, adwin_delta=args.delta, budget=budgets.get((group, fold)),
+                              scale=args.scale)
             preds.update({k: v for k, v in p.items() if k in dev})
             logs.append(dict(group=group, fold=fold, tau0=tau0, end=end, **log))
             print(group, fold, args.policy, "fits", len(log["retrain_times"]), "fit_wall", round(sum(log["fit_wall_s"]), 1), flush=True)
@@ -192,6 +193,7 @@ def main():
     ap.add_argument("--compact")
     ap.add_argument("--policy", default="never")
     ap.add_argument("--absolute", action="store_true")
+    ap.add_argument("--scale", action="store_true", help="bootstrap-standardise instances in the global model")
     ap.add_argument("--delta", type=float, default=0.01)
     ap.add_argument("--budget-from")
     ap.add_argument("--globals", nargs="*")

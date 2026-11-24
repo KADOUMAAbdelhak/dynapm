@@ -188,3 +188,27 @@ def test_global_first_version_ignores_rows_maturing_after_training():
     for k in pa:
         for r in ("cpu", "mem"):
             np.testing.assert_allclose(pa[k][r][1], pb[k][r][1], equal_nan=True)
+
+
+
+def test_global_scaled_mode_is_causal():
+    """Bootstrap standardisation must not open a path for later data into earlier predictions."""
+    from dynapm.v2.global_model import run_fold, DAY_MIN
+    from dynapm.v2.candidates import feature_names
+    nf = len(feature_names())
+    items = []
+    for c in _synthetic_items():
+        rng = np.random.default_rng(int(c.key[1]))
+        items.append(replace(c, X=rng.normal(size=(len(c.t), nf)).astype(np.float32),
+                             scale={"cpu": (20.0, 5.0), "mem": (60.0, 10.0)}))
+    tau0 = int(items[0].t[0]) + 7 * DAY_MIN
+    end = int(items[0].t[-1]); cut = tau0 + 4 * DAY_MIN
+    pa, _ = run_fold(items, 0, "daily", tau0=tau0, end=end, threads=1, params=dict(n_estimators=20), scale=True)
+    rng = np.random.default_rng(3)
+    pert = [replace(c, truth={r: tuple(np.where(c.t + DAY_MIN > cut, rng.uniform(0, 100, len(c.t)), v) for v in c.truth[r])
+                              for r in c.truth}) for c in items]
+    pb, _ = run_fold(pert, 0, "daily", tau0=tau0, end=end, threads=1, params=dict(n_estimators=20), scale=True)
+    for c in items:
+        if c.fold == 0:
+            sel = c.t <= cut
+            np.testing.assert_allclose(pa[c.key]["cpu"][1][sel], pb[c.key]["cpu"][1][sel], equal_nan=True)
