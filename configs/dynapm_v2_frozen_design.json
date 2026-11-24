@@ -1,0 +1,277 @@
+{
+ "code": {
+  "commit": "ce575b14c05a47e5fcedf49a35e587eec891d568",
+  "modules": {
+   "dynapm/scripts/task45_v2_development.py": "d27529fd269deed4759a02df0388f15aabc6e13e957c737ff2b0ab5cec7bd493",
+   "dynapm/scripts/task46_v2_cost_benchmark.py": "b029fc7485d4531d667a376176f549c20842ce4d70f98db5467b63304ae81715",
+   "dynapm/tests/test_v2_causal.py": "1647090bb7a332c96c23efbe28b74d17f837526700187576896ea86efe1687fc",
+   "dynapm/v2/arrays.py": "fbb448e582a1bf8add535e6e31dd3835c6c6858011589bdde805e2f4bbae457f",
+   "dynapm/v2/candidates.py": "b26770989902d47f1105d209906f7f08e00d64daaa6777f44841434d81226ff5",
+   "dynapm/v2/global_model.py": "0572dcf9d4c408e18e7e321b70f58ef67acd919779ec950a6a2825495e92b517",
+   "dynapm/v2/policy.py": "6e0b60896e38fcfa9b87ba5d183404338e256154c6723705162b36b8453d650c",
+   "dynapm/v2/simulate.py": "992d2ad29a3082e4d9bf9056fa32da2b245700a72201b13c8b0d2d0f4ac6bf1a"
+  },
+  "repository_branch": "dynapm-v2"
+ },
+ "comparators": {
+  "baselines": [
+   "static",
+   "static_24h",
+   "pw_12h",
+   "pw_6h",
+   "pw_3h",
+   "full_rewrite"
+  ],
+  "best_fixed_candidate": {
+   "dev_mean_ranks": {
+    "blend": 2.87,
+    "ewma": 2.64,
+    "lgbm_global[drift_inst]": 2.76,
+    "persist": 2.79,
+    "weekly": 3.94
+   },
+   "ewma_half_life_days": 1.0,
+   "name": "ewma",
+   "rule": "best mean development fidelity rank over the four fields among persist, weekly, blend, ewma, lgbm_global[drift_inst]"
+  },
+  "oracle": "descriptive, unattainable",
+  "random_switch_control": {
+   "draws": 5,
+   "rule": "gate's switch count per instance and resource at uniform commit slots to uniform other candidates"
+  },
+  "sealed_baseline_reuse": "only if the new runner reproduces them exactly on dev VMs and 20 sealed instances per corpus"
+ },
+ "content_method_dynapm_v2": {
+  "candidates": [
+   "persist",
+   "weekly",
+   "blend",
+   "ewma"
+  ],
+  "ewma_half_life_days": 1.0,
+  "gate": {
+   "K_matured_forecasts": 168,
+   "default": "persist",
+   "dominance": "challenger must have lower J and be no worse on both components",
+   "eps_class": 0.02,
+   "eps_mae": 0.01,
+   "loss": "J = w*(class_err_c+eps_c)/(class_err_persist+eps_c) + (1-w)*(MAE_c+eps_m)/(MAE_persist+eps_m)",
+   "margin": 0.0,
+   "n_min": 72,
+   "rule": "dominance",
+   "w_class": 0.5
+  },
+  "global_model_in_gate": false,
+  "per_field": false,
+  "selection_granularity": "one candidate per resource"
+ },
+ "data": {
+  "confirmatory_google_e": {
+   "binding_file": "configs/google2019_stage_e_binding_v1.json",
+   "binding_file_sha256": "6e245ffc24eacbf78d5be0b64254e6fe28716b3b8208720af07ef6c6d5c02f98",
+   "role": "analysis cell"
+  },
+  "confirmatory_google_g": {
+   "binding_file": "configs/google2019_stage_g_binding_v1.json",
+   "binding_file_sha256": "2bef97b01a5a6ba1490bdd641e135f02b37331d5cc4c62d62f56dc8d8de93dcb",
+   "role": "held out; reported whatever the direction"
+  },
+  "confirmatory_materna": {
+   "cohort_file": "configs/materna_confirmatory_cohort_v1.json",
+   "cohort_file_sha256": "9adac57a35af69bf83ce5ee0751818ec242d04138d983d95f3441d0c278e02cd",
+   "count": 1558,
+   "entities_fingerprint": "3a590437f108493b085f1cb34765e76bd5f10fa233a48c2e96f6bf3bd54b7939",
+   "pool_file": "dynapm/data/kept_vms.json",
+   "pool_file_sha256": "40b70dc8035c37bfacf4438a9b9e3ae86c455ab43cd5bbdb0cafc83394ab18d3",
+   "subset_rule": "full cohort; if compute does not allow, ask the author before any subset"
+  },
+  "development": {
+   "count": 18,
+   "instances": [
+    {
+     "trace": "Materna-Trace-1",
+     "vm_id": "143"
+    },
+    {
+     "trace": "Materna-Trace-1",
+     "vm_id": "213"
+    },
+    {
+     "trace": "Materna-Trace-1",
+     "vm_id": "374"
+    },
+    {
+     "trace": "Materna-Trace-1",
+     "vm_id": "64"
+    },
+    {
+     "trace": "Materna-Trace-1",
+     "vm_id": "76"
+    },
+    {
+     "trace": "Materna-Trace-1",
+     "vm_id": "96"
+    },
+    {
+     "trace": "Materna-Trace-2",
+     "vm_id": "11"
+    },
+    {
+     "trace": "Materna-Trace-2",
+     "vm_id": "207"
+    },
+    {
+     "trace": "Materna-Trace-2",
+     "vm_id": "388"
+    },
+    {
+     "trace": "Materna-Trace-2",
+     "vm_id": "396"
+    },
+    {
+     "trace": "Materna-Trace-2",
+     "vm_id": "398"
+    },
+    {
+     "trace": "Materna-Trace-2",
+     "vm_id": "516"
+    },
+    {
+     "trace": "Materna-Trace-3",
+     "vm_id": "127"
+    },
+    {
+     "trace": "Materna-Trace-3",
+     "vm_id": "133"
+    },
+    {
+     "trace": "Materna-Trace-3",
+     "vm_id": "151"
+    },
+    {
+     "trace": "Materna-Trace-3",
+     "vm_id": "212"
+    },
+    {
+     "trace": "Materna-Trace-3",
+     "vm_id": "224"
+    },
+    {
+     "trace": "Materna-Trace-3",
+     "vm_id": "83"
+    }
+   ],
+   "role": "the only data used for any choice"
+  },
+  "timetrack": "not used"
+ },
+ "decision": "author approval of DESIGN_v2 section 15",
+ "development_evidence": {
+  "compact/materna-v2-scaled": "b3906cb5152f2efb6a0bf97739d44a6ec516f6ae58711bb07bb0c48ad7e330ec",
+  "cost/bench1": "5a7c77919566607a0869521aedf8965719a635dd715fed868abf54761436082c",
+  "eval/e10-random": "4af8d87c84954a0c4cf1516ec4e0af23b52f798133be3a116b87712e0b1ecd66",
+  "eval/e7": "ed70f23eab550b8a52986785033a0a69665248bbea33c2724d7096a192a62a89",
+  "eval/e8-hl1": "0fe7b4ed91a416e250db690ae6690edc4fc9fca4f721efa6ec5231f8da36dc7d",
+  "eval/e8-hl2": "f0ba5d43146b4c800b2c2febb3651ec06b58ddc5a0525d2c9e4c5b6f2c832ba6",
+  "eval/e8-hl4": "5f05f365ca576bace6af7faca033243ab02b631554158e7f3bd9531a92a115d0",
+  "eval/e9-perfield": "b72c09daf175673ea2a9c82390f8bd40bd5409f135be3fce6207c63bf58a9380",
+  "global/sl1-budget-q05-d05": "5e5f3503432ee17d80b9328f773175bb8e765d2b6c17180ed6ac228d74e77633",
+  "global/sl1-daily": "44021a027120766eacdfbc19ad3648a921ee7cea9e5036dc74f22cc946fcab7d",
+  "global/sl1-dinst-q05-d05": "f85c74a5b7bc1b1d770cc707928b0e16da49d38d6d2dbc4d0d6e45f53b93e7fe"
+ },
+ "endpoints": {
+  "cost": "CPU and wall time per instance-day, model bytes, peak RSS (benchmark method of task46)",
+  "fidelity": [
+   "cpu_class_accuracy",
+   "memory_class_accuracy",
+   "cpu_p95_mae",
+   "mem_p95_mae"
+  ],
+  "maintenance": [
+   "n_refresh_events",
+   "n_field_value_changes",
+   "switches",
+   "retrainings",
+   "alarms",
+   "profile age"
+  ]
+ },
+ "frozen_on": "2026-11-25",
+ "global_model_rq2": {
+  "comparator_policies": {
+   "budget_matched": "same fits per fold as drift_inst, evenly spaced (analysis-only counterfactual)",
+   "daily": "every 24 h",
+   "incremental": "daily LightGBM warm start, 30 extra rounds (min_child_samples 5) on rows matured since the previous fit",
+   "never": "trained once at first_training",
+   "weekly": "every 7 days"
+  },
+  "cross_fitting": "5 folds by sha256(instance identity) % 5; same Materna VM ID in one fold; training only on other folds, same snapshot or cell, rows with origin + 24 h <= training time",
+  "evaluated_as": "the global model used alone as profile content (single-candidate replay)",
+  "first_training": "snapshot or cell start + 7 days, floored to the hour",
+  "frozen_policy": {
+   "adwin_delta": 0.05,
+   "inst_frac": 0.05,
+   "min_gap_hours": 24,
+   "name": "drift_inst",
+   "stream": "d = |pred p95 - truth p95| - persistence AE, per instance and resource, current model version only"
+  },
+  "learner": "LightGBM residual on persistence, per-instance bootstrap standardisation, objective regression_l1",
+  "params": {
+   "colsample_bytree": 0.8,
+   "learning_rate": 0.05,
+   "min_child_samples": 50,
+   "n_estimators": 300,
+   "num_leaves": 31,
+   "subsample": 0.8
+  }
+ },
+ "protocol": {
+  "accounting": "refresh-accounting-v1",
+  "bootstrap_fraction": 0.3,
+  "event_order": [
+   "observation",
+   "score matured predictions",
+   "detector update",
+   "retraining if triggered",
+   "refresh commit if due (selection first)",
+   "read",
+   "verification"
+  ],
+  "refresh_hours": 6,
+  "sensitivity_refresh_hours": [
+   12,
+   3
+  ],
+  "timeline": "causal-timeline-v3",
+  "truth": "next 24 h, >= 200 of 288 paired slots, horizon elapsed"
+ },
+ "schema_version": "dynapm-v2-frozen-design-1",
+ "statistics": {
+  "F1": "DynAPM-v2 vs {persist, pw_6h, best fixed candidate (ewma), static, static_24h} x 4 fidelity endpoints",
+  "F2": "global model drift_inst vs {budget_matched, never, daily, weekly} x 4 fidelity endpoints",
+  "bootstrap_B": 10000,
+  "bootstrap_seed": 20251022,
+  "corpora": "reported separately, never pooled",
+  "google_clustering": "collection cluster bootstrap (secondary)",
+  "interval": "95% percentile",
+  "materna_clustering": "Materna VM IDs recur across the three traces: VM-identity cluster bootstrap (primary)",
+  "mre": {
+   "cpu_class_pp": 1.0,
+   "cpu_p95_mae_rel_pct": 5.0,
+   "mem_p95_mae_rel_pct": 5.0,
+   "memory_class_pp": 1.0
+  },
+  "mre_dev_anchors_pw6h_vs_pw12h": {
+   "cpu_class_pp": 0.733,
+   "cpu_p95_mae_rel_pct": 0.201,
+   "mem_p95_mae_rel_pct": 3.387,
+   "memory_class_pp": 0.428
+  },
+  "multiplicity": "Holm within family",
+  "non_inferiority_margin": "half the MRE (0.5 pp; 2.5%)",
+  "success": "judged on paired effect sizes with CIs; never worse than persistence is not success",
+  "superiority": "95% CI excludes zero and point estimate reaches the MRE",
+  "test": "Wilcoxon two-sided, zero differences dropped",
+  "unit": "instance, paired differences"
+ }
+}
