@@ -1,0 +1,26 @@
+# Emulated cloud-edge cluster (one host). The edge node's allocatable capacity is reduced with
+# kubelet system-reserved and its container is additionally limited with `docker update`
+# (see bringup.sh). Pinned node image as in the qualified harness.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    image: "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+    labels: {dynapm/tier: control}
+  - role: worker
+    image: "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+    labels: {dynapm/tier: cloud}
+  - role: worker
+    image: "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+    labels: {dynapm/tier: cloud}
+  - role: worker
+    image: "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+    labels: {dynapm/tier: edge}
+    extraPortMappings:
+      - {containerPort: 30080, hostPort: 30080, protocol: TCP}   # users enter at the edge
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            system-reserved: "cpu=6500m,memory=5800Mi"
