@@ -41,3 +41,14 @@ def test_refused_connection_is_a_failure_without_retry(tmp_path):
     loadgen.run([5.0] * 2, 1.0, str(out), host="127.0.0.1", port=9, workers=1, seed=1)
     rows = list(csv.DictReader(open(out)))
     assert rows and all(r["status"] == "0" and r["error"] and r["retried_stale"] == "0" for r in rows)
+
+
+def test_schedule_offers_the_rate_series():
+    import numpy as np
+    for r in (0.3, 1.2, 5.0, 40.0):
+        rates = [r] * 3000
+        n = len(loadgen.schedule(rates, 300 / 288, seed=7))
+        exp = r * 3000 * 300 / 288
+        assert abs(n - exp) < 4 * np.sqrt(exp), (r, n, exp)
+    p = loadgen.schedule([0, 0, 10, 0], 1.0, seed=1)
+    assert p and all(2.0 <= t < 3.0 for t, _ in p)

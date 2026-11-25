@@ -46,10 +46,10 @@ def schedule(rates, slot_seconds, seed):
     """Poisson arrivals with piecewise-constant rate per slot; returns (offset_s, task)."""
     rng = random.Random(seed)
     names = [t for t, _ in TASKS]; weights = [w for _, w in TASKS]
-    out, t = [], 0.0
+    out = []
     for i, r in enumerate(rates):
         end = (i + 1) * slot_seconds
-        t = max(t, i * slot_seconds)
+        t = i * slot_seconds                      # memoryless: each slot restarts at its own start
         while r > 0:
             t += rng.expovariate(r)
             if t >= end:
