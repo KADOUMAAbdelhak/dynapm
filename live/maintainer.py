@@ -72,6 +72,11 @@ class Maintainer:
         self.t0 = None
         self.slot = 0
         self.edge_capacity = a.edge_cpu * a.edge_fill
+        from dynapm.scripts.task47_v2_confirmatory import verify_freeze
+        st = verify_freeze(require_clean=not a.allow_dirty)
+        self.design = st["design"]
+        self.emit(event="start", method=a.method, frozen_design_hash=st["hash"], source_commit=st["head"],
+                  source_dirty=st["dirty"], cpu_scale=a.cpu_scale, mem_scale=a.mem_scale, args=vars(a))
 
     def emit(self, **kw):
         kw["wall"] = time.time()
@@ -93,7 +98,7 @@ class Maintainer:
                 for ts, v in r["values"]:
                     i = int(round((float(ts) - s0) / step))
                     if 0 <= i < n:
-                        x = float(v)
+                        x = float(v) * (self.a.cpu_scale if key == "cpu" else self.a.mem_scale)
                         vals[i] = x if np.isnan(vals[i]) else vals[i] + x   # pods of one service add up
             for s, st in self.svc.items():
                 getattr(st, key).extend(per.get(s, np.full(n, np.nan)).tolist())
@@ -108,18 +113,19 @@ class Maintainer:
         if m == "pw-6h":
             return S.to_fields(a, S.window_profile(a, now, DAY)), {"source": "persist"}
         if m == "dynapm-v2":
-            cfg = json.loads(Path(self.a.v2_config).read_text())
-            return self.dynapm_v2(a, now, cfg)
+            return self.dynapm_v2(a, now)
         raise ValueError(m)
 
-    def dynapm_v2(self, a, now, cfg):
-        """Frozen v2 configuration applied to history up to `now` (decision at `now` only)."""
-        pr = P.prepare(a, ewma_half_life_days=cfg.get("ewma_half_life_days", 2.0))
-        fc = {n: pr.fixed[n] for n in cfg["fixed_candidates"]}
-        for spec in cfg.get("local_candidates", []):
-            pm, pq, _ = P.run_local(pr, spec["kind"], spec["policy"], **spec.get("kw", {}))
-            fc[spec["name"]] = {r: (pm[r], pq[r]) for r in ("cpu", "mem")}
-        g = P.GateConfig(**cfg["gate"])
+    def dynapm_v2(self, a, now):
+        """Frozen DynAPM-v2 content method (frozen design JSON) on history up to `now`.
+
+        The gate is stateful, so it is replayed over every commit up to `now` in order; the
+        array holds no slot after `now`, so only matured forecasts can enter the skill."""
+        c = self.design["content_method_dynapm_v2"]; gc = c["gate"]
+        pr = P.prepare(a, ewma_half_life_days=c["ewma_half_life_days"])
+        fc = {n: pr.fixed[n] for n in c["candidates"]}
+        g = P.GateConfig(K=gc["K_matured_forecasts"], margin=gc["margin"], n_min=gc["n_min"], rule=gc["rule"],
+                         per_field=c["per_field"], w_class=gc["w_class"], eps_class=gc["eps_class"], eps_mae=gc["eps_mae"])
         content, sel = P.gate(pr, fc, g)
         commits = [c for c, _ in pr.commits if c <= now]
         if not commits:
@@ -134,15 +140,16 @@ class Maintainer:
     # ---------------------------------------------------------------- consumers
     def write_profile(self, st, fields, prov):
         body = {"status": {"dynamic": {"cpu_class": fields["cpu_class"], "memory_class": fields["memory_class"],
-                                       "cpu_p95": f"{fields['cpu_p95']:.6f}", "memory_p95": f"{fields['mem_p95']:.0f}"},
+                                       "cpu_p95": f"{fields['cpu_p95'] / self.a.cpu_scale:.6f}",
+                "memory_p95": f"{fields['mem_p95'] / self.a.mem_scale:.0f}"},
                            "provenance": {"method": self.a.method, **prov}, "refreshed_at": f"{self.slot}"}}
         kubectl(self.a.context, "-n", "ob", "patch", "applicationprofile", st.name, "--subresource=status",
                 "--type=merge", "-p", json.dumps(body))
 
     def size(self, st, fields, force=False):
-        cpu = min(self.a.cpu_max, max(self.a.cpu_min, math.ceil(self.a.headroom * fields["cpu_p95"] * 1000 / 10) * 10))
-        mem_mi = min(self.a.mem_max_mi, max(self.a.mem_min_mi,
-                     math.ceil(self.a.headroom * fields["mem_p95"] / 2**20 / 4) * 4))
+        cores = fields["cpu_p95"] / self.a.cpu_scale; mem_bytes = fields["mem_p95"] / self.a.mem_scale
+        cpu = min(self.a.cpu_max, max(self.a.cpu_min, math.ceil(self.a.headroom * cores * 1000 / 10) * 10))
+        mem_mi = min(self.a.mem_max_mi, max(self.a.mem_min_mi, math.ceil(self.a.headroom * mem_bytes / 2**20 / 4) * 4))
         if (cpu, mem_mi) == st.applied and not force:
             return                                                 # no change, no actuation (churn)
         st.applied = (cpu, mem_mi)
@@ -165,7 +172,7 @@ class Maintainer:
             st = self.svc.get(s)
             if st is None or st.profile is None:
                 continue
-            need = self.a.headroom * st.profile["cpu_p95"]
+            need = self.a.headroom * st.profile["cpu_p95"] / self.a.cpu_scale
             if used + need <= self.edge_capacity:
                 want[s] = "edge"; used += need
             else:
@@ -195,14 +202,14 @@ class Maintainer:
         self.t0 = self.a.t0
         ru0 = resource.getrusage(resource.RUSAGE_SELF)
         n_slots = self.a.slots
-        tick = 0
-        while tick <= n_slots:
-            due = self.t0 + tick * self.a.slot_seconds + self.a.lag_seconds
+        tick, pulled = 0, 0
+        while tick < n_slots:
+            # tick T commits at slot T, after slot T has completed: data through slot T inclusive
+            due = self.t0 + (tick + 1) * self.a.slot_seconds + self.a.lag_seconds
             delay = due - time.time()
             if delay > 0:
                 time.sleep(delay)
-            if tick:
-                self.pull(tick - REFRESH_SLOTS, tick)
+            self.pull(pulled, tick + 1); pulled = tick + 1
             self.slot = tick
             c0, w0 = time.process_time(), time.time()
             for st in self.svc.values():
@@ -225,7 +232,11 @@ def main():
     ap.add_argument("--prom", required=True)
     ap.add_argument("--history", required=True)
     ap.add_argument("--method", choices=("static-appd", "pw-6h", "dynapm-v2"), required=True)
-    ap.add_argument("--v2-config")
+    ap.add_argument("--cpu-scale", type=float, default=100.0,
+                    help="series unit per core (default: percent of one core); pending author decision")
+    ap.add_argument("--mem-scale", type=float, default=100.0 / 2**30,
+                    help="series unit per byte (default: percent of 1 GiB); pending author decision")
+    ap.add_argument("--allow-dirty", action="store_true", help="integration tests only")
     ap.add_argument("--t0", type=float, required=True, help="wall time of live slot 0 (load generator t0)")
     ap.add_argument("--slots", type=int, required=True)
     ap.add_argument("--slot-seconds", type=float, default=300 / 288)
