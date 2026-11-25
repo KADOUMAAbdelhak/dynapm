@@ -253,11 +253,13 @@ def main():
     ap.add_argument("--smoke", action="store_true", help="plumbing test only: 1 rate step, 150-slot runs, h 1.2, one warm-up")
     ap.add_argument("--finalize", help="write run.json for a finished run stopped by the old coverage guard, then exit")
     ap.add_argument("--resume", action="store_true", help="reuse r_max from calibration.json and every finished run")
-    ap.add_argument("--deadline", help="HH:MM today: start no run that cannot finish by then")
+    ap.add_argument("--deadline", help="HH:MM (today, or tomorrow if already past): start no run that cannot finish by then")
     a = ap.parse_args()
     if a.deadline:
         hh, mm = map(int, a.deadline.split(":")); lt = time.localtime()
         a.deadline = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, -1))
+        if a.deadline <= time.time():                               # an earlier clock time means tomorrow
+            a.deadline += 86400
     if a.finalize:
         m = finalize(a.finalize); print(json.dumps({k: v for k, v in m.items() if k != "windows"}, default=float)); return
     global RMAX_STEPS, H_VALUES
