@@ -87,10 +87,11 @@ def worker(host, port, timeout, q, rows, lock, seed, t0):
                          round(end - (t0 + offset), 4), status, err))
 
 
-def run(rates, slot_seconds, out, *, host="localhost", port=30080, workers=96, timeout=5.0, seed=1):
+def run(rates, slot_seconds, out, *, host="localhost", port=30080, workers=96, timeout=5.0, seed=1, t0_wall=None):
+    """t0_wall: wall-clock time of slot 0 (shared with the maintainer); default 1 s from now."""
     plan = schedule(rates, slot_seconds, seed)
     q, rows, lock = queue.Queue(), [], threading.Lock()
-    t0 = time.monotonic() + 1.0
+    t0 = time.monotonic() + (1.0 if t0_wall is None else t0_wall - time.time())
     threads = [threading.Thread(target=worker, args=(host, port, timeout, q, rows, lock, seed * 1000 + i, t0), daemon=True)
                for i in range(workers)]
     for th in threads:

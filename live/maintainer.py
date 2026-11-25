@@ -75,6 +75,7 @@ class Maintainer:
         from dynapm.scripts.task47_v2_confirmatory import verify_freeze
         st = verify_freeze(require_clean=not a.allow_dirty)
         self.design = st["design"]
+        self.oracle_series = json.loads(Path(a.oracle).read_text()) if a.method == "oracle-calibration" else None
         self.emit(event="start", method=a.method, frozen_design_hash=st["hash"], source_commit=st["head"],
                   source_dirty=st["dirty"], cpu_scale=a.cpu_scale, mem_scale=a.mem_scale, args=vars(a))
 
@@ -108,6 +109,8 @@ class Maintainer:
 
     # ---------------------------------------------------------------- content
     def content(self, st: ServiceState):
+        if self.a.method == "oracle-calibration":
+            return self.oracle(st, self.slot)
         a = arrays_from_series(("live", st.name), self.start_label, st.cpu, st.mem, st.boot_slots)
         now = len(st.cpu) - 1
         m = self.a.method
@@ -118,6 +121,19 @@ class Maintainer:
         if m == "dynapm-v2":
             return self.dynapm_v2(a, now)
         raise ValueError(m)
+
+    def oracle(self, st, tick):
+        """Calibration only (LIVE_DESIGN section 6): true p95 over the next 24 trace-hours, (tick, tick+288],
+        from a usage recording of the same calibration segment. Never used in a measured run."""
+        o = self.oracle_series[st.name]
+        out = {}
+        for r, key in (("cpu", "cpu_p95"), ("mem", "mem_p95")):
+            x = np.asarray(o[r][tick + 1:tick + 1 + DAY], float)
+            x = x[np.isfinite(x)]
+            if x.size < 12:                                   # end of the recording: last available hour
+                x = np.asarray(o[r], float); x = x[np.isfinite(x)][-12:]
+            out[key] = float(np.percentile(x, 95))
+        return dict(cpu_class="n/a", memory_class="n/a", **out), {"source": "oracle-calibration"}
 
     def dynapm_v2(self, a, now):
         """Frozen DynAPM-v2 content method (frozen design JSON) on history up to `now`.
@@ -241,7 +257,7 @@ def main():
     ap.add_argument("--context", required=True)
     ap.add_argument("--prom", required=True)
     ap.add_argument("--history", required=True)
-    ap.add_argument("--method", choices=("static-appd", "pw-6h", "dynapm-v2"), required=True)
+    ap.add_argument("--method", choices=("static-appd", "pw-6h", "dynapm-v2", "oracle-calibration"), required=True)
     ap.add_argument("--cpu-scale", type=float, default=100.0,
                     help="series unit per core (default: percent of one core); pending author decision")
     ap.add_argument("--mem-scale", type=float, default=100.0 / 2**30,
@@ -259,6 +275,7 @@ def main():
     ap.add_argument("--edge-fill", type=float, default=0.9)
     ap.add_argument("--edge-priority", default="frontend,currencyservice,productcatalogservice,cartservice,redis-cart,"
                     "recommendationservice,adservice,shippingservice,checkoutservice,paymentservice,emailservice")
+    ap.add_argument("--oracle", help="calibration only: usage recording {service: {cpu, mem}} in live units")
     ap.add_argument("--log", required=True)
     Maintainer(ap.parse_args()).run()
 
