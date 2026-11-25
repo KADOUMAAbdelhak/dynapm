@@ -124,7 +124,7 @@ class Runner:
             rc = proc.wait(timeout=600)
             if rc:
                 raise Stop(f"maintainer exited {rc} in {name}")
-        time.sleep(4)
+        time.sleep(max(0.0, t0 + len(rates) * SLOT + 10.0 - time.time()))   # nominal end + sample lag
         usage = self.usage(t0, len(rates))
         (d / "usage.json").write_text(json.dumps(usage))
         cover = {s: {k: float(np.isfinite(np.asarray(v[k], float)).mean()) for k in ("cpu", "mem")} for s, v in usage.items()}

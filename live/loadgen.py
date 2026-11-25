@@ -4,7 +4,9 @@ Requests are scheduled in advance from a rate series (one rate per compressed tr
 a late worker never shifts the schedule, so queueing appears as latency, not as fewer
 offered requests. The task mix follows the upstream Online Boutique load generator
 (index 1, setCurrency 2, browseProduct 10, addToCart 2, viewCart 3, checkout 1).
-Each worker keeps its own session cookie. Output: one CSV row per offered request.
+Each worker keeps its own session cookie and keep-alive connection; a request whose reused
+connection was closed before any response is retried once on a fresh connection (as browsers
+do), counted from its scheduled time and flagged. Output: one CSV row per offered request.
 
   python loadgen.py --rates rates.json --slot-seconds 1.0417 --out requests.csv
 """
@@ -21,6 +23,9 @@ CHECKOUT = {"email": "someone@example.com", "street_address": "1600 Amphitheatre
             "city": "Mountain View", "state": "CA", "country": "United States",
             "credit_card_number": "4432801561520454", "credit_card_expiration_month": "1",
             "credit_card_expiration_year": "2039", "credit_card_cvv": "672"}   # upstream demo test values
+
+
+STALE = (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, http.client.BadStatusLine)
 
 
 def request_for(task, rng):
@@ -57,6 +62,7 @@ def worker(host, port, timeout, q, rows, lock, seed, t0):
     rng = random.Random(seed)
     cookie = None
     conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    used = False
     while True:
         item = q.get()
         if item is None:
@@ -68,23 +74,33 @@ def worker(host, port, timeout, q, rows, lock, seed, t0):
         if cookie:
             headers["Cookie"] = cookie
         start = time.monotonic()
-        status, err = 0, ""
-        try:
-            conn.request(method, path, body=body, headers=headers)
-            resp = conn.getresponse()
-            resp.read()
-            status = resp.status
-            sc = resp.getheader("Set-Cookie")
-            if sc and "shop_session-id" in sc:
-                cookie = sc.split(";")[0]
-        except Exception as e:            # timeouts and connection errors are outcomes, not dropped
-            err = type(e).__name__
-            conn.close()
-            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        status, err, retried = 0, "", 0
+        for attempt in (0, 1):
+            reused = used
+            try:
+                conn.request(method, path, body=body, headers=headers)
+                resp = conn.getresponse()
+                resp.read()
+                status, err, used = resp.status, "", True
+                sc = resp.getheader("Set-Cookie")
+                if sc and "shop_session-id" in sc:
+                    cookie = sc.split(";")[0]
+                    headers["Cookie"] = cookie
+                break
+            except Exception as e:            # timeouts and connection errors are outcomes, not dropped
+                err = type(e).__name__
+                conn.close()
+                conn = http.client.HTTPConnection(host, port, timeout=timeout); used = False
+                # like browsers / standard HTTP clients: one transparent retry on a fresh connection
+                # when a reused keep-alive connection was closed before any response
+                if attempt == 0 and reused and isinstance(e, STALE):
+                    retried = 1
+                    continue
+                break
         end = time.monotonic()
         with lock:
             rows.append((idx, task, round(offset, 4), round(start - t0, 4), round(end - t0, 4),
-                         round(end - (t0 + offset), 4), status, err))
+                         round(end - (t0 + offset), 4), status, err, retried))
 
 
 def run(rates, slot_seconds, out, *, host="localhost", port=30080, workers=96, timeout=5.0, seed=1, t0_wall=None):
@@ -108,7 +124,7 @@ def run(rates, slot_seconds, out, *, host="localhost", port=30080, workers=96, t
     rows.sort()
     with open(out, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["idx", "task", "offset_s", "start_s", "end_s", "latency_from_schedule_s", "status", "error"])
+        w.writerow(["idx", "task", "offset_s", "start_s", "end_s", "latency_from_schedule_s", "status", "error", "retried_stale"])
         w.writerows(rows)
     return len(plan)
 
