@@ -2,7 +2,8 @@
 
 Changes: local arm64 images (built from the pinned source tag), no upstream load generator,
 frontend exposed as NodePort 30080, namespace `ob`, label `dynapm/service`, pinned redis.
-Resource requests/limits are kept as shipped (they are the developer's static descriptor).
+Resources: requests are set equal to the shipped limits (Guaranteed QoS), because in-place
+resize cannot change a pod's QoS class; the shipped limits are the developer's static descriptor.
 """
 import sys, yaml
 from pathlib import Path
@@ -31,6 +32,9 @@ for d in docs:
             elif img.startswith("redis"):
                 c["image"] = REDIS
                 c["imagePullPolicy"] = "Never"
+            lim = c.get("resources", {}).get("limits")
+            if lim:
+                c["resources"]["requests"] = dict(lim)          # Guaranteed QoS
             c.setdefault("resizePolicy", [{"resourceName": "cpu", "restartPolicy": "NotRequired"},
                                           {"resourceName": "memory", "restartPolicy": "NotRequired"}])
     out.append(d)

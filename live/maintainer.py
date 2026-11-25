@@ -78,9 +78,12 @@ class Maintainer:
         self.emit(event="start", method=a.method, frozen_design_hash=st["hash"], source_commit=st["head"],
                   source_dirty=st["dirty"], cpu_scale=a.cpu_scale, mem_scale=a.mem_scale, args=vars(a))
 
+    _lock = threading.Lock()
+
     def emit(self, **kw):
         kw["wall"] = time.time()
-        self.log.write(json.dumps(kw, default=float) + "\n"); self.log.flush()
+        with self._lock:
+            self.log.write(json.dumps(kw, default=float) + "\n"); self.log.flush()
 
     # ---------------------------------------------------------------- telemetry
     def pull(self, from_slot, to_slot):
@@ -153,7 +156,8 @@ class Maintainer:
         if (cpu, mem_mi) == st.applied and not force:
             return                                                 # no change, no actuation (churn)
         st.applied = (cpu, mem_mi)
-        pods = json.loads(kubectl(self.a.context, "-n", "ob", "get", "pods", "-l", f"app={st.name}", "-o", "json"))["items"]
+        pods = [p for p in json.loads(kubectl(self.a.context, "-n", "ob", "get", "pods", "-l", f"app={st.name}", "-o", "json"))["items"]
+                if not p["metadata"].get("deletionTimestamp")]          # terminating pods are not resized
         for pod in pods:
             res = {"requests": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}, "limits": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}}
             patch = {"spec": {"containers": [{"name": CONTAINER.get(st.name, "server"), "resources": res}]}}
@@ -177,13 +181,19 @@ class Maintainer:
                 want[s] = "edge"; used += need
             else:
                 want[s] = "cloud"
+        movers = []
         for s, st in self.svc.items():
             target = want.get(s, "cloud")
             st.pending_tier = (st.pending_tier + [target])[-2:]
             stable = len(st.pending_tier) == 2 and len(set(st.pending_tier)) == 1
             dwell_ok = self.slot - st.last_move_slot >= 2 * REFRESH_SLOTS
             if target != st.tier and stable and dwell_ok:
-                self.move(st, target)
+                movers.append((st, target))
+        threads = [threading.Thread(target=self.move, args=m) for m in movers]   # moves run concurrently
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
 
     def move(self, st, tier):
         aff = {"spec": {"template": {"spec": {"nodeSelector": {"dynapm/tier": tier}}}}}
