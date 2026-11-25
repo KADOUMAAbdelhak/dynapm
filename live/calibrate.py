@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO))
 from live import loadgen                                              # noqa: E402
-from live.maintainer import KUBECTL, prom_range, service_of          # noqa: E402
+from live.maintainer import KUBECTL, prom_range                       # noqa: E402
 
 SLOT = 300 / 288
 SERVICES = ["frontend", "currencyservice", "productcatalogservice", "cartservice", "redis-cart",
@@ -139,23 +139,9 @@ class Runner:
         return meta, usage
 
     def usage(self, t0, n):
-        """Per-service CPU (% of one core) and working-set memory (% of 1 GiB) per trace slot."""
-        out = {s: {"cpu": [math.nan] * n, "mem": [math.nan] * n} for s in SERVICES}
-        for i0 in range(0, n, 5000):
-            i1 = min(n, i0 + 5000)
-            s0, s1 = t0 + i0 * SLOT, t0 + (i1 - 1) * SLOT
-            for key, q, scale in (("cpu", 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[6s]))', 100.0),
-                                  ("mem", 'sum by (pod)(container_memory_working_set_bytes{namespace="ob"})', 100.0 / 2**30)):
-                for r in prom_range(self.a.prom, q, s0, s1, SLOT):
-                    s = service_of(r["metric"].get("pod", ""))
-                    if s not in out:
-                        continue
-                    for ts, v in r["values"]:
-                        i = i0 + int(round((float(ts) - s0) / SLOT))
-                        if i0 <= i < i1:
-                            cur = out[s][key][i]
-                            out[s][key][i] = float(v) * scale + (0.0 if math.isnan(cur) else cur)
-        return out
+        """Per-service app-container CPU (% of one core) and working set (% of 1 GiB) per trace slot."""
+        from live.telemetry import slot_usage
+        return slot_usage(self.a.prom, t0, SLOT, 0, n, SERVICES, 100.0, 100.0 / 2**30)
 
 
 def slo_windows(csv_path):

@@ -88,24 +88,12 @@ class Maintainer:
 
     # ---------------------------------------------------------------- telemetry
     def pull(self, from_slot, to_slot):
-        s0 = self.t0 + from_slot * self.a.slot_seconds
-        s1 = self.t0 + (to_slot - 1) * self.a.slot_seconds
-        step = self.a.slot_seconds
-        cpu = prom_range(self.a.prom, 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[6s]))', s0, s1, step)
-        mem = prom_range(self.a.prom, 'sum by (pod)(container_memory_working_set_bytes{namespace="ob"})', s0, s1, step)
-        n = to_slot - from_slot
-        for series, key in ((cpu, "cpu"), (mem, "mem")):
-            per = {}
-            for r in series:
-                s = service_of(r["metric"].get("pod", ""))
-                vals = per.setdefault(s, np.full(n, np.nan))
-                for ts, v in r["values"]:
-                    i = int(round((float(ts) - s0) / step))
-                    if 0 <= i < n:
-                        x = float(v) * (self.a.cpu_scale if key == "cpu" else self.a.mem_scale)
-                        vals[i] = x if np.isnan(vals[i]) else vals[i] + x   # pods of one service add up
-            for s, st in self.svc.items():
-                getattr(st, key).extend(per.get(s, np.full(n, np.nan)).tolist())
+        """App-container usage per trace slot (live/telemetry.py), appended to each service's history."""
+        from live.telemetry import slot_usage
+        u = slot_usage(self.a.prom, self.t0, self.a.slot_seconds, from_slot, to_slot, list(self.svc),
+                       self.a.cpu_scale, self.a.mem_scale)
+        for s, st in self.svc.items():
+            st.cpu.extend(u[s]["cpu"]); st.mem.extend(u[s]["mem"])
 
     # ---------------------------------------------------------------- content
     def content(self, st: ServiceState):
@@ -266,7 +254,7 @@ def main():
     ap.add_argument("--t0", type=float, required=True, help="wall time of live slot 0 (load generator t0)")
     ap.add_argument("--slots", type=int, required=True)
     ap.add_argument("--slot-seconds", type=float, default=300 / 288)
-    ap.add_argument("--lag-seconds", type=float, default=3.0, help="wait for the last slot's scrape")
+    ap.add_argument("--lag-seconds", type=float, default=8.0, help="wait for a cAdvisor sample after the last slot (idle containers: up to ~7.5 s)")
     ap.add_argument("--headroom", type=float, default=1.2)
     ap.add_argument("--cpu-min", type=int, default=50); ap.add_argument("--cpu-max", type=int, default=2000)
     ap.add_argument("--mem-min-mi", type=int, default=32); ap.add_argument("--mem-max-mi", type=int, default=1024)
