@@ -91,7 +91,7 @@ class Maintainer:
         s0 = self.t0 + from_slot * self.a.slot_seconds
         s1 = self.t0 + (to_slot - 1) * self.a.slot_seconds
         step = self.a.slot_seconds
-        cpu = prom_range(self.a.prom, 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[3s]))', s0, s1, step)
+        cpu = prom_range(self.a.prom, 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[6s]))', s0, s1, step)
         mem = prom_range(self.a.prom, 'sum by (pod)(container_memory_working_set_bytes{namespace="ob"})', s0, s1, step)
         n = to_slot - from_slot
         for series, key in ((cpu, "cpu"), (mem, "mem")):

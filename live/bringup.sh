@@ -7,6 +7,11 @@ T=~/dynapm/.local-tools/system-v1/bin; KIND=$T/kind
 K() { $T/kubectl --context kind-$NAME "$@"; }
 HERE=${0:A:h}
 $KIND create cluster --name $NAME --config $HERE/k8s/kind-cloud-edge.yaml --wait 180s
+# cAdvisor container stats every 1 s (default 10 s gives ~15 s CPU samples, too coarse for 1.04 s trace slots)
+for n in $(K get nodes -o jsonpath='{.items[*].metadata.name}'); do
+  docker exec $n sh -c 'grep -q housekeeping-interval /var/lib/kubelet/kubeadm-flags.env || sed -i "s/\"$/ --housekeeping-interval=1s\"/" /var/lib/kubelet/kubeadm-flags.env; systemctl restart kubelet'
+done
+K wait --for=condition=Ready node --all --timeout=180s
 EDGE=$(K get nodes -l dynapm/tier=edge -o jsonpath='{.items[0].metadata.name}')
 docker update --cpus 1.5 --memory 2560m --memory-swap 2560m $EDGE >/dev/null
 CLOUD=($(K get nodes -l dynapm/tier=cloud -o jsonpath='{.items[*].metadata.name}'))

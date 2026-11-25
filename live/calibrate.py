@@ -127,6 +127,11 @@ class Runner:
         time.sleep(4)
         usage = self.usage(t0, len(rates))
         (d / "usage.json").write_text(json.dumps(usage))
+        cover = {s: {k: float(np.isfinite(np.asarray(v[k], float)).mean()) for k in ("cpu", "mem")} for s, v in usage.items()}
+        self.log(event="usage_coverage", name=name, min_cpu=min(c["cpu"] for c in cover.values()),
+                 min_mem=min(c["mem"] for c in cover.values()))
+        if any(c["cpu"] < 0.9 or c["mem"] < 0.9 for c in cover.values()):
+            raise Stop(f"usage coverage below 90% in {name}: {cover}")
         slo = slo_windows(d / "requests.csv")
         meta = dict(name=name, t0=t0, n_slots=len(rates), offered=n, workers=workers, **slo)
         (d / "run.json").write_text(json.dumps(meta, default=float))
@@ -139,7 +144,7 @@ class Runner:
         for i0 in range(0, n, 5000):
             i1 = min(n, i0 + 5000)
             s0, s1 = t0 + i0 * SLOT, t0 + (i1 - 1) * SLOT
-            for key, q, scale in (("cpu", 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[3s]))', 100.0),
+            for key, q, scale in (("cpu", 'sum by (pod)(rate(container_cpu_usage_seconds_total{namespace="ob"}[6s]))', 100.0),
                                   ("mem", 'sum by (pod)(container_memory_working_set_bytes{namespace="ob"})', 100.0 / 2**30)):
                 for r in prom_range(self.a.prom, q, s0, s1, SLOT):
                     s = service_of(r["metric"].get("pod", ""))
