@@ -149,18 +149,59 @@ class Runner:
         cover = {s: {k: float(np.isfinite(np.asarray(v[k], float)).mean()) for k in ("cpu", "mem")} for s, v in usage.items()}
         self.log(event="usage_coverage", name=name, min_cpu=min(c["cpu"] for c in cover.values()),
                  min_mem=min(c["mem"] for c in cover.values()))
-        if any(c["cpu"] < 0.9 or c["mem"] < 0.9 for c in cover.values()):
+        restarts = self.restarts() if maintainer_args is not None else {}
+        # the guard protects recordings whose usage is used later (oracle, warm-up histories); in a
+        # headroom run, gaps from containers restarting under tight sizing are an outcome, not a fault
+        if maintainer_args is None and any(c["cpu"] < 0.9 or c["mem"] < 0.9 for c in cover.values()):
             raise Stop(f"usage coverage below 90% in {name}: {cover}")
         slo = slo_windows(d / "requests.csv")
-        meta = dict(name=name, t0=t0, n_slots=len(rates), offered=n, workers=workers, **slo)
+        meta = dict(name=name, t0=t0, n_slots=len(rates), offered=n, workers=workers, usage_coverage=cover,
+                    container_restarts=restarts, **slo)
         (d / "run.json").write_text(json.dumps(meta, default=float))
         self.log(event="run", **{k: v for k, v in meta.items() if k != "windows"})
         return meta, usage
+
+    def restarts(self):
+        """{service: [restart count, last termination reason]} for containers that restarted."""
+        pods = json.loads(self.K("-n", "ob", "get", "pods", "-o", "json"))["items"]
+        (self.out / "_last_pods.json").write_text(json.dumps(pods))
+        return restarts_of(pods)
 
     def usage(self, t0, n):
         """Per-service app-container CPU (% of one core) and working set (% of 1 GiB) per trace slot."""
         from live.telemetry import slot_usage
         return slot_usage(self.a.prom, t0, SLOT, 0, n, SERVICES, 100.0, 100.0 / 2**30)
+
+
+def restarts_of(pods):
+    out = {}
+    for p in pods:
+        for c in p["status"].get("containerStatuses", []):
+            if c.get("restartCount"):
+                out[p["metadata"]["labels"].get("app", p["metadata"]["name"])] = [
+                    c["restartCount"], c.get("lastState", {}).get("terminated", {}).get("reason")]
+    return out
+
+
+def finalize(run_dir):
+    """Write run.json for a run whose load and maintainer finished but whose post-run step was stopped
+    by the old coverage guard (cal_h1.1, 25 Nov): same scoring as Runner.run, flagged."""
+    d = Path(run_dir)
+    if (d / "run.json").exists():
+        raise SystemExit("run.json exists")
+    L = [json.loads(l) for l in open(d / "maintainer.jsonl")]
+    if not L or L[-1]["event"] != "end":
+        raise SystemExit("maintainer did not finish: not finalizable")
+    usage = json.loads((d / "usage.json").read_text())
+    cover = {s: {k: float(np.isfinite(np.asarray(v[k], float)).mean()) for k in ("cpu", "mem")} for s, v in usage.items()}
+    rates = json.loads((d / "rates.json").read_text())
+    start = next(e for e in L if e["event"] == "start")
+    meta = dict(name=d.name, t0=float(start["args"]["t0"]), n_slots=len(rates), offered=None, workers=None,
+                usage_coverage=cover, container_restarts=restarts_of(json.loads((d / "pods_at_stop.json").read_text())["items"]),
+                finalized_after_guard_stop=True, **slo_windows(d / "requests.csv"))
+    meta["offered"] = meta["n_requests"]
+    (d / "run.json").write_text(json.dumps(meta, default=float))
+    return meta
 
 
 def slo_windows(csv_path):
@@ -210,12 +251,15 @@ def main():
     ap.add_argument("--segments", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--smoke", action="store_true", help="plumbing test only: 1 rate step, 150-slot runs, h 1.2, one warm-up")
+    ap.add_argument("--finalize", help="write run.json for a finished run stopped by the old coverage guard, then exit")
     ap.add_argument("--resume", action="store_true", help="reuse r_max from calibration.json and every finished run")
     ap.add_argument("--deadline", help="HH:MM today: start no run that cannot finish by then")
     a = ap.parse_args()
     if a.deadline:
         hh, mm = map(int, a.deadline.split(":")); lt = time.localtime()
         a.deadline = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, -1))
+    if a.finalize:
+        m = finalize(a.finalize); print(json.dumps({k: v for k, v in m.items() if k != "windows"}, default=float)); return
     global RMAX_STEPS, H_VALUES
     if a.smoke:
         RMAX_STEPS, H_VALUES = [5], [1.2]
@@ -253,10 +297,17 @@ def main():
         for h in H_VALUES:
             if any(x["h"] == h for x in hres):
                 continue
+            if a.resume and (R.out / f"cal_h{h}" / "run.json").exists():
+                m = json.loads((R.out / f"cal_h{h}" / "run.json").read_text()); R.log(event="reuse", name=f"cal_h{h}")
+                hres.append(dict(h=h, frac_ok=m["frac_ok"], n_windows=m["n_windows"], failed=m["failed"],
+                                 n_requests=m["n_requests"], container_restarts=m.get("container_restarts"),
+                                 finalized_after_guard_stop=m.get("finalized_after_guard_stop", False)))
+                res["headroom_runs"] = hres
+                continue
             meta, _ = R.run(f"cal_h{h}", rates, ["--method", "oracle-calibration", "--oracle", str(oracle_path),
                                                  "--headroom", str(h), "--placement"])
             hres.append(dict(h=h, frac_ok=meta["frac_ok"], n_windows=meta["n_windows"], failed=meta["failed"],
-                             n_requests=meta["n_requests"]))
+                             n_requests=meta["n_requests"], container_restarts=meta.get("container_restarts")))
             res["headroom_runs"] = hres
             (R.out / "calibration.json").write_text(json.dumps(res, default=float, indent=1))
         passing = [x["h"] for x in hres if x["frac_ok"] >= SLO_FRAC]
