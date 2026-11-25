@@ -1,0 +1,14 @@
+{
+ "schema_version": "dynapm-v2-amendment-2",
+ "amends": "configs/dynapm_v2_frozen_design.json (content hash a97d2487bc24b0b4ec8d4cf7492070398374f32fc015956c8e349aa7b87b2542); Amendment 1 (5448438e46dd90361e88293b444a5cc03968263ba9420a4ebbd90021affe93b9) unchanged",
+ "date": "2026-11-25",
+ "decision": "author decision, taken after the confirmatory F1/F2 analysis; concerns a descriptive quantity only",
+ "scope": "the descriptive oracle rows (oracle:gate_candidates, oracle:all) on Materna, Google e and Google g; no confirmatory test, family, endpoint, comparator or threshold changes",
+ "defect": "policy.oracle_scores scored a read as class-incorrect (and p95 error NaN) before the first commit and wherever a candidate value was unavailable, while every served method uses the initial profile before the first commit and the persistence fallback where a candidate is unavailable. The oracle was therefore below the best single candidate on 408/1558 Materna, 180/1000 Google e and 609/1000 Google g instances (CPU class), i.e. not an upper bound.",
+ "change": {
+  "oracle": "dynapm/v2/oracle.py: at each verified read and field, the best value among the profiles the only:<candidate> methods (policy.single_replay) serve at that read; class correct if any candidate class is correct, p95 error the minimum candidate error",
+  "candidate_sets": "unchanged: oracle:gate_candidates = the four frozen gate candidates; oracle:all = those plus the six global-model policies",
+  "frozen_modules": "unchanged; policy.oracle_scores stays in the frozen code and its rows stay in eval/main, superseded for reporting by eval/oracle_amend2",
+  "test": "test_oracle_is_never_worse_than_any_single_candidate"
+ }
+}
