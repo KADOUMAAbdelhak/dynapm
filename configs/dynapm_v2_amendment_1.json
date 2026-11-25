@@ -1,0 +1,20 @@
+{
+ "schema_version": "dynapm-v2-amendment-1",
+ "amends": "configs/dynapm_v2_frozen_design.json (content hash a97d2487bc24b0b4ec8d4cf7492070398374f32fc015956c8e349aa7b87b2542)",
+ "date": "2026-11-25",
+ "decision": "author decision, taken before any DynAPM v2 method was scored on Google cell e or g",
+ "scope": "Google 2019 cells e and g only; Materna is unchanged",
+ "change": {
+  "gate.eps_mae": {"materna": 0.01, "google": 0.0001,
+   "reason": "Materna values are percentages; Google values are request-normalised ratios. A ratio of 1 is treated as 100%, so 0.0001 is the same 0.01 percentage points as the frozen value. Under the literal 0.01 the term would be about 50-70% of the median Google p95 error (vs about 12% on the Materna development VMs) and the gate would largely ignore p95 error."}
+ },
+ "google_application_of_the_frozen_design": {
+  "inputs": "existing frozen Google stage loader and completed-slot availability clock (dynapm/v2/google_inputs.py); values indexed by closing slot q, stream starts at the availability anchor",
+  "instance_key": "(google-<cell>, <collection_id>:<instance_index>)",
+  "cross_fitting": "5 folds by sha256(<collection_id>:<instance_index>) % 5 within the cell; pool = the cell's frozen cohort",
+  "first_training": "cell stream start + 7 days, floored to the hour (as frozen)",
+  "units_elsewhere": "all other values unchanged; the global model's frozen sd floor max(sd, 0.01|mu|, 1e-3) applies in ratio units",
+  "order": "cell e first; cell g held out and reported whatever the direction"
+ },
+ "evidence_before_amendment": "only the sealed observation-window baselines were recomputed (20 hash-ordered instances per cell, 5 methods each: exact reproduction, max abs difference 0). No new-method outcome was computed on Google."
+}
