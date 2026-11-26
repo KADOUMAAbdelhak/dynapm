@@ -44,6 +44,36 @@ def prom_range(url, query, start, end, step):
     return data
 
 
+def cpu_m(q: str) -> float:
+    return float(q[:-1]) if q.endswith("m") else float(q) * 1000
+
+
+def mem_mi(q: str) -> float:
+    units = {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024}
+    for u, f in units.items():
+        if q.endswith(u):
+            return float(q[:-2]) * f
+    return float(q) / 2**20
+
+
+def shipped_ratios(deployments: dict) -> dict:
+    """{service: {"cpu": limit/request, "mem": limit/request}} from the Deployment templates (the
+    shipped descriptor; in-place resizes change pods, never the template)."""
+    out = {}
+    for d in deployments["items"]:
+        name = d["metadata"]["name"]
+        c = next(x for x in d["spec"]["template"]["spec"]["containers"] if x["name"] == CONTAINER.get(name, "server"))
+        r, l = c["resources"]["requests"], c["resources"]["limits"]
+        out[name] = {"cpu": cpu_m(l["cpu"]) / cpu_m(r["cpu"]), "mem": mem_mi(l["memory"]) / mem_mi(r["memory"])}
+    return out
+
+
+def burstable_limits(cpu_req_m: int, mem_req_mi: int, ratio: dict) -> tuple:
+    """Limit = request x shipped limit/request ratio (VPA default), rounded up to 10 m / 4 Mi."""
+    return (int(math.ceil(cpu_req_m * ratio["cpu"] / 10 - 1e-9) * 10),
+            int(math.ceil(mem_req_mi * ratio["mem"] / 4 - 1e-9) * 4))
+
+
 def service_of(pod: str) -> str:
     return pod.rsplit("-", 2)[0]
 
@@ -76,6 +106,8 @@ class Maintainer:
         st = verify_freeze(require_clean=not a.allow_dirty)
         self.design = st["design"]
         self.oracle_series = json.loads(Path(a.oracle).read_text()) if a.method == "oracle-calibration" else None
+        self.ratios = shipped_ratios(json.loads(kubectl(a.context, "-n", "ob", "get", "deployments", "-o", "json"))) \
+            if a.sizing == "burstable" else None
         self.emit(event="start", method=a.method, frozen_design_hash=st["hash"], source_commit=st["head"],
                   source_dirty=st["dirty"], cpu_scale=a.cpu_scale, mem_scale=a.mem_scale, args=vars(a))
 
@@ -160,16 +192,18 @@ class Maintainer:
         if (cpu, mem_mi) == st.applied and not force:
             return                                                 # no change, no actuation (churn)
         st.applied = (cpu, mem_mi)
+        lcpu, lmem = burstable_limits(cpu, mem_mi, self.ratios[st.name]) if self.ratios else (cpu, mem_mi)
         pods = [p for p in json.loads(kubectl(self.a.context, "-n", "ob", "get", "pods", "-l", f"app={st.name}", "-o", "json"))["items"]
                 if not p["metadata"].get("deletionTimestamp")]          # terminating pods are not resized
         for pod in pods:
-            res = {"requests": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}, "limits": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}}
+            res = {"requests": {"cpu": f"{cpu}m", "memory": f"{mem_mi}Mi"}, "limits": {"cpu": f"{lcpu}m", "memory": f"{lmem}Mi"}}
             patch = {"spec": {"containers": [{"name": CONTAINER.get(st.name, "server"), "resources": res}]}}
             t = time.time()
             r = subprocess.run([KUBECTL, "--context", self.a.context, "-n", "ob", "patch", "pod", pod["metadata"]["name"],
                                 "--subresource", "resize", "--type", "strategic", "-p", json.dumps(patch)],
                                capture_output=True, text=True)
             self.emit(event="resize", service=st.name, pod=pod["metadata"]["name"], cpu_m=cpu, mem_mi=mem_mi,
+                      cpu_limit_m=lcpu, mem_limit_mi=lmem,
                       ok=r.returncode == 0, err=r.stderr.strip()[:200], api_s=time.time() - t, slot=self.slot)
 
     def place(self):
@@ -259,6 +293,8 @@ def main():
     ap.add_argument("--cpu-min", type=int, default=50); ap.add_argument("--cpu-max", type=int, default=2000)
     ap.add_argument("--mem-min-mi", type=int, default=32); ap.add_argument("--mem-max-mi", type=int, default=1024)
     ap.add_argument("--placement", action="store_true")
+    ap.add_argument("--sizing", choices=("guaranteed", "burstable"), default="guaranteed",
+                    help="limits = requests, or limits keep the shipped limit/request ratio (VPA default)")
     ap.add_argument("--edge-cpu", type=float, default=1.5)
     ap.add_argument("--edge-fill", type=float, default=0.9)
     ap.add_argument("--edge-priority", default="frontend,currencyservice,productcatalogservice,cartservice,redis-cart,"

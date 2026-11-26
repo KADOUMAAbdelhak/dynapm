@@ -91,7 +91,7 @@ class Runner:
         t = time.time()
         self.K("delete", "namespace", "ob", "--wait=true", "--timeout=300s", check=False)
         self.K("create", "namespace", "ob")
-        self.K("apply", "-f", str(HERE / "k8s/online-boutique.yaml"))
+        self.K("apply", "-f", str(HERE / "k8s" / self.a.manifest))
         prof = "\n---\n".join(json.dumps({"apiVersion": "dynapm.io/v1alpha1", "kind": "ApplicationProfile",
                                           "metadata": {"name": s, "namespace": "ob"}, "spec": {"service": s, "method": "calibration"}})
                               for s in SERVICES)
@@ -251,6 +251,9 @@ def main():
     ap.add_argument("--segments", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--smoke", action="store_true", help="plumbing test only: 1 rate step, 150-slot runs, h 1.2, one warm-up")
+    ap.add_argument("--manifest", default="online-boutique.yaml", help="file in live/k8s")
+    ap.add_argument("--sizing", choices=("guaranteed", "burstable"), default="guaranteed")
+    ap.add_argument("--skip-warmups", action="store_true", help="headroom only (warm-ups kept from another calibration)")
     ap.add_argument("--finalize", help="write run.json for a finished run stopped by the old coverage guard, then exit")
     ap.add_argument("--resume", action="store_true", help="reuse r_max from calibration.json and every finished run")
     ap.add_argument("--deadline", help="HH:MM (today, or tomorrow if already past): start no run that cannot finish by then")
@@ -274,12 +277,13 @@ def main():
     R.log(event="start", source_commit=head, source_dirty=dirty,
           segments_sha256=hashlib.sha256(Path(a.segments).read_bytes()).hexdigest(), r_min=R_MIN, rmax_steps=RMAX_STEPS,
           h_values=H_VALUES)
-    res = dict(source_commit=head, source_dirty=dirty, r_min=R_MIN, segments=a.segments)
+    res = dict(source_commit=head, source_dirty=dirty, r_min=R_MIN, segments=a.segments, manifest=a.manifest, sizing=a.sizing)
     if a.resume:
         prev = json.loads((R.out / "calibration.json").read_text())
         if prev["segments"] != a.segments or prev["r_min"] != R_MIN:
             raise SystemExit("resume: segments or r_min differ from the paused calibration")
-        res = dict(prev, resumed_from_commit=prev.get("source_commit"), source_commit=head, source_dirty=dirty)
+        res = dict(prev, resumed_from_commit=prev.get("source_commit"), source_commit=head, source_dirty=dirty,
+                   manifest=a.manifest, sizing=a.sizing)
         R.log(event="resume", r_max=prev["r_max"], previous_commit=prev.get("source_commit"))
     try:
         # 1. r_max
@@ -307,7 +311,7 @@ def main():
                 res["headroom_runs"] = hres
                 continue
             meta, _ = R.run(f"cal_h{h}", rates, ["--method", "oracle-calibration", "--oracle", str(oracle_path),
-                                                 "--headroom", str(h), "--placement"])
+                                                 "--headroom", str(h), "--placement", "--sizing", a.sizing])
             hres.append(dict(h=h, frac_ok=meta["frac_ok"], n_windows=meta["n_windows"], failed=meta["failed"],
                              n_requests=meta["n_requests"], container_restarts=meta.get("container_restarts")))
             res["headroom_runs"] = hres
@@ -317,7 +321,7 @@ def main():
         (R.out / "calibration.json").write_text(json.dumps(res, default=float, indent=1))
         R.log(event="calibration_done", r_max=r_max, h=res["h"])
         # 4. warm-ups (need r_max only)
-        for s in seg:
+        for s in ([] if a.skip_warmups else seg):
             if s["role"] == "calibration" or (a.smoke and s["role"] != "tier-low"):
                 continue
             if a.resume and (R.out / f"history_{s['role']}.json").exists():

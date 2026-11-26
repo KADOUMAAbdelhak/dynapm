@@ -2,14 +2,19 @@
 
 Changes: local arm64 images (built from the pinned source tag), no upstream load generator,
 frontend exposed as NodePort 30080, namespace `ob`, label `dynapm/service`, pinned redis.
-Resources: requests are set equal to the shipped limits (Guaranteed QoS), because in-place
-resize cannot change a pod's QoS class; the shipped limits are the developer's static descriptor.
+Resources (third argument): "guaranteed" (default) sets requests equal to the shipped limits
+(Guaranteed QoS); "burstable" keeps the shipped requests and limits (Burstable QoS). In-place
+resize cannot change a pod's QoS class, so the sizing consumer keeps the deployment's class.
+
+  python3 make_ob_manifests.py OUT.yaml REDIS_IMAGE [guaranteed|burstable]
 """
 import sys, yaml
 from pathlib import Path
 
 SRC = Path.home() / "third_party/ob-v0.10.7/release/kubernetes-manifests.yaml"
 REDIS = sys.argv[2] if len(sys.argv) > 2 else "redis:alpine"
+QOS = sys.argv[3] if len(sys.argv) > 3 else "guaranteed"
+assert QOS in ("guaranteed", "burstable")
 docs = [d for d in yaml.safe_load_all(SRC.read_text()) if d]
 out = []
 for d in docs:
@@ -33,7 +38,7 @@ for d in docs:
                 c["image"] = REDIS
                 c["imagePullPolicy"] = "Never"
             lim = c.get("resources", {}).get("limits")
-            if lim:
+            if lim and QOS == "guaranteed":
                 c["resources"]["requests"] = dict(lim)          # Guaranteed QoS
             c.setdefault("resizePolicy", [{"resourceName": "cpu", "restartPolicy": "NotRequired"},
                                           {"resourceName": "memory", "restartPolicy": "NotRequired"}])
