@@ -116,8 +116,9 @@ class Runner:
             return json.loads((d / "run.json").read_text()), json.loads((d / "usage.json").read_text())
         return None
 
-    def run(self, name, rates, maintainer_args=None):
-        """Load (and optionally the maintainer) from a shared wall-clock slot 0."""
+    def run(self, name, rates, maintainer_args=None, history=None, seed=1):
+        """Load (and optionally the maintainer) from a shared wall-clock slot 0.
+        history: warm-up history for the maintainer (default: an empty stub, as in calibration)."""
         if self.a.resume:
             done = self.load_done(name)
             if done is not None:
@@ -131,14 +132,17 @@ class Runner:
         t0 = time.time() + 5.0
         proc = None
         if maintainer_args is not None:
-            hist = d / "history_stub.json"
-            hist.write_text(json.dumps({"_start": "2026-01-01T00:00:00", **{s: {"cpu": [], "mem": []} for s in SERVICES}}))
+            if history is None:
+                hist = d / "history_stub.json"
+                hist.write_text(json.dumps({"_start": "2026-01-01T00:00:00", **{s: {"cpu": [], "mem": []} for s in SERVICES}}))
+            else:
+                hist = Path(history)
             proc = subprocess.Popen([PY, "-u", str(HERE / "maintainer.py"), "--context", self.a.context, "--prom", self.a.prom,
                                      "--history", str(hist), "--t0", f"{t0:.3f}", "--slots", str(len(rates)),
                                      "--log", str(d / "maintainer.jsonl"), *maintainer_args],
                                     stdout=open(d / "maintainer.out", "w"), stderr=subprocess.STDOUT)
         workers = int(min(400, max(96, 6 * max(rates))))
-        n = loadgen.run(rates, SLOT, str(d / "requests.csv"), workers=workers, seed=1, t0_wall=t0)
+        n = loadgen.run(rates, SLOT, str(d / "requests.csv"), workers=workers, seed=seed, t0_wall=t0)
         if proc is not None:
             rc = proc.wait(timeout=600)
             if rc:
@@ -155,7 +159,7 @@ class Runner:
         if maintainer_args is None and any(c["cpu"] < 0.9 or c["mem"] < 0.9 for c in cover.values()):
             raise Stop(f"usage coverage below 90% in {name}: {cover}")
         slo = slo_windows(d / "requests.csv")
-        meta = dict(name=name, t0=t0, n_slots=len(rates), offered=n, workers=workers, usage_coverage=cover,
+        meta = dict(name=name, t0=t0, n_slots=len(rates), offered=n, workers=workers, seed=seed, usage_coverage=cover,
                     container_restarts=restarts, **slo)
         (d / "run.json").write_text(json.dumps(meta, default=float))
         self.log(event="run", **{k: v for k, v in meta.items() if k != "windows"})
