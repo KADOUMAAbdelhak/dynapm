@@ -1,0 +1,211 @@
+{
+ "analysis": {
+  "comparisons": [
+   "dynapm-v2 vs static-appd",
+   "dynapm-v2 vs pw-6h"
+  ],
+  "corpus_note": "4 segments only: effects are reported per segment and are not generalised beyond this emulated testbed",
+  "estimate": "mean paired difference per segment (same segment and repetition), averaged over segments",
+  "family": "co-primary endpoints x 2 comparisons, Holm",
+  "interval": "segment-level bootstrap (resample segments, then repetitions), 95% percentile, B 10,000, seed 20251022",
+  "secondary_model": "mixed model with segment random effect"
+ },
+ "application": {
+  "images": {
+   "dynapm-ob/adservice:v0.10.7-arm64": "sha256:6b1135cb457b81519b9f914f699c3a7d5e76f9f2fb77bfb6ac48890366999adc",
+   "dynapm-ob/cartservice:v0.10.7-arm64": "sha256:0cc730b2aee31a237937d5df7d3dfe4895530b85a53f5dc032dcf56dae685c3e",
+   "dynapm-ob/checkoutservice:v0.10.7-arm64": "sha256:6dd4afa5378e2ce9e6e201461e6482bc580e163bce7732ecf56e31dec64b699e",
+   "dynapm-ob/currencyservice:v0.10.7-arm64": "sha256:403e9f2a491cd7e79f71e2ff7d385c4daf61bebaaf0144292d0942537c160ee5",
+   "dynapm-ob/emailservice:v0.10.7-arm64": "sha256:584e64ea5a1ac3d3a609bd9ffccdba6a2a8abb784d04042e266543c84d16226c",
+   "dynapm-ob/frontend:v0.10.7-arm64": "sha256:14262490bcc1d53f11afb7f1580ee1fd410a7f37b6efd1cbb82ac5ee4aa77085",
+   "dynapm-ob/paymentservice:v0.10.7-arm64": "sha256:dd6e272b912eeb20e5fd3e5b24db6c4686ee4a078869c50daab8dae956fcd544",
+   "dynapm-ob/productcatalogservice:v0.10.7-arm64": "sha256:5e3d0cb113cda1197bd4e6ab8741ae1b033495ff0150ec138f79d309f3c88b59",
+   "dynapm-ob/recommendationservice:v0.10.7-arm64": "sha256:6147a70f2200433d249a4017af6f7b5b9761fdd632c9e831bae3cca9f89b63e0",
+   "dynapm-ob/redis:alpine-5af80107": "sha256:0f5bf13af85e9a046fa1d7d83ce3744ce4760ab075abcd4dbe74ccec3a39d80a",
+   "dynapm-ob/shippingservice:v0.10.7-arm64": "sha256:39fb270f5009ef4efde60cae6007c6b55251a26953f9736d390a9137c31b7899"
+  },
+  "manifest": "online-boutique-burstable.yaml",
+  "name": "Online Boutique v0.10.7 (Apache-2.0), 10 core services + redis-cart, arm64 rebuild from the pinned tag",
+  "qos": "Burstable (shipped upstream requests and limits)",
+  "reset": "delete and recreate namespace ob, apply the manifest, recreate ApplicationProfile objects, pin every service to the cloud tier, wait until Available + 20 s"
+ },
+ "calibration": {
+  "guaranteed_headroom_runs_reported": "v1: 9, 20, 21, 21 of 25 windows (no h passed); sizing changed to Burstable by author decision 26 Nov 2026",
+  "h_from": "results/live/calibration/v2-burstable (h 1.1/1.2/1.3/1.5: 24/25 windows each; smallest passing h = 1.1)",
+  "r_max_from": "results/live/calibration/v1 (sweep 5-80 req/s; 40 passed, 50 failed)"
+ },
+ "decision": "author approval to freeze (26 Nov 2026, 'Yes, go ahead'); runtime approval requested separately",
+ "dynapm_v2_frozen_design_hash": "a97d2487bc24b0b4ec8d4cf7492070398374f32fc015956c8e349aa7b87b2542",
+ "endpoints": {
+  "co_primary": [
+   "SLO-violation rate (share of 1-min windows violating the SLO)",
+   "reserved core-hours (time integral of CPU requests over the measured window)"
+  ],
+  "secondary": [
+   "per-request failure rate",
+   "p95/p99 latency",
+   "throughput",
+   "reserved memory GiB-hours",
+   "over-provisioning (reserved minus used, CPU and memory)",
+   "time under-provisioned (usage > request)",
+   "resizes and migrations (churn)",
+   "edge eth0 bytes (rx+tx)",
+   "latency by tier",
+   "maintainer CPU, peak RSS, refresh/placement latency",
+   "actuation latency (resize API, reschedule-to-Ready)",
+   "container restarts and termination reasons"
+  ]
+ },
+ "frozen_on": "2026-11-26",
+ "hashes": {
+  "configs/dynapm_v2_frozen_design.json": "97b9c8f5e6dec8fce7be37154d435e32b1f1bef9bf3f7777eb9f1f1bc72b4a3e",
+  "live/calibrate.py": "2f9200fafc0050ab823c99bf1c018a02c2fc114dab2d2c5fab98f3f450817041",
+  "live/campaign.py": "d2c06a68382ee05b3ea57355d6cb2c78fc53408c14a958ad07a44c5bc0450340",
+  "live/k8s/applicationprofile-crd.yaml": "107b8a1bbcf86a010fbc89e937b961cac5a40de05295d584ae4598d08232cfee",
+  "live/k8s/kind-cloud-edge.yaml": "dacf97ebaa34c1b553ea40564e5ecf38a7cfc788d4554ca74cf1a9e686ec65eb",
+  "live/k8s/online-boutique-burstable.yaml": "325c590f925cca02d8daee2ce1af1aef5360b9f0184329fe2d73d860b157c47f",
+  "live/k8s/prometheus.yaml": "7a9fe9ac20e58e523f32005c45283bf19978fa487ee61745fc3388d6a6c9bab7",
+  "live/loadgen.py": "413808271a68cf3f87f07e2abbbc39b492a8d9019e40a904abb16bb08243b255",
+  "live/maintainer.py": "ca6cd64dceafde2af42d3a3ec1dead82b730b4a5e9c2b2a19e4675d2ac906bca",
+  "live/netem.sh": "479e120ea3996b06b4f5187acc3b5c663629fc722179219a47fca7a6289e7bb4",
+  "live/telemetry.py": "8ee6f376353435007e59979e90cb1646c05a4d95f850857cb39a1ebbc6210890",
+  "results/live/calibration/v1/calibration.json": "6611b0a17282bf4e16603d7f2c607a9bbf0f8bb1f4eacd191f6729e6a3344548",
+  "results/live/calibration/v1/history_regime-shift.json": "9531947dfde3eda208dc1ab74478ab45cae098b23db6232fc67f95eda7317d86",
+  "results/live/calibration/v1/history_tier-high.json": "3f291d4b6542b43d9b9bb318023159df4f1dc1f74010fb4d181b9d499e822f0d",
+  "results/live/calibration/v1/history_tier-low.json": "14a3ccead2a435e1b7889c6a8798f7bb73b7fa97b9e9b091b15ebfd8ead013fa",
+  "results/live/calibration/v1/history_tier-medium.json": "8d09b0befd8347642593b18f1443a4438f2ef1695abbc682f12915215e6181a5",
+  "results/live/calibration/v2-burstable/calibration.json": "dd502edac775335c208b8225dab0ce512c5f4303b5bc2301bfb394198340331e",
+  "results/live/segments/v1/segments.json": "f027b34241f11cc48b8c80d740e766a1c5e4080ab3235fcca0d868923be6cec0"
+ },
+ "integrity": {
+  "ac3_k8s": "nothing from the ac3-k8s repository is used",
+  "guards": "mains power, >= 10 GB free disk, nodes Ready, Prometheus, netem and housekeeping on nodes, campaign/frozen design hashes, clean tree; a usage gap (< 90% slots) without a container restart stops the campaign",
+  "incidents": "operational incidents go to the artifact README",
+  "run_manifest": "every run writes manifest.json with the design hash, source commit and output sha256"
+ },
+ "load": {
+  "generator": "live/loadgen.py, open-loop Poisson per slot, upstream task mix, keep-alive per worker, one retry on a stale reused connection (flagged), timeout 5 s",
+  "mapping": "rate(slot) = r_min + (r_max - r_min) * u(slot) / 100, u clipped to [0, 100]",
+  "r_max": 40,
+  "r_min": 1.0,
+  "seed": "100 * repetition + segment number (1-4); identical for all methods within a segment and repetition (paired arrivals)"
+ },
+ "maintainer": {
+  "compression": 288,
+  "cpu_scale": 100.0,
+  "lag_seconds": 8.0,
+  "mem_scale": 9.313225746154785e-08,
+  "refresh_slots": 72,
+  "slot_seconds": 1.0416666666666667,
+  "telemetry": "app containers only (server/redis); CPU from cumulative counters interpolated at slot boundaries; memory = last working-set sample within 10 s",
+  "units": "CPU % of one core, memory % of 1 GiB (author decision 25 Nov 2026; frozen eps_mae applies in these units)"
+ },
+ "methods": {
+  "consumers": "sizing and placement active for every method",
+  "dynapm-v2": "frozen DynAPM-v2 content method (frozen design a97d2487...), refreshed every compressed 6 h",
+  "global_model_live": "not run live (author decision 25 Nov 2026)",
+  "order_base": [
+   "static-appd",
+   "pw-6h",
+   "dynapm-v2"
+  ],
+  "pw-6h": "observation-window profile (last 24 trace-hours), refreshed every compressed 6 h",
+  "static-appd": "profile from the whole warm-up history, written once, never refreshed (descriptor-driven LCM)"
+ },
+ "placement": {
+  "edge_cpu": 1.5,
+  "edge_fill": 0.9,
+  "hysteresis_refreshes": 2,
+  "min_dwell_refreshes": 2,
+  "move": "patch Deployment nodeSelector; wait for rollout (moves run concurrently); re-apply sizing",
+  "priority": [
+   "frontend",
+   "currencyservice",
+   "productcatalogservice",
+   "cartservice",
+   "redis-cart",
+   "recommendationservice",
+   "adservice",
+   "shippingservice",
+   "checkoutservice",
+   "paymentservice",
+   "emailservice"
+  ],
+  "rule": "greedy by fixed priority; service to edge while the sum of h x profile p95 CPU fits edge_cpu x edge_fill; else cloud"
+ },
+ "prose_design": "LIVE_DESIGN_v2.md (local manuscript repo), sections 1-11",
+ "question": "Does a maintained, forecast-valued profile change what two LCM consumers (sizing, placement) do, and with what effect on service levels and resources, compared with a static descriptor (AppD-style) and an observation-window profile (PW-6h)?",
+ "replication": {
+  "order": "repetition-major; segments rotated by repetition; methods by a 3x3 Latin square on (repetition + segment)",
+  "per_run_minutes": 28,
+  "repetitions": 5,
+  "runs": 60
+ },
+ "schema_version": 1,
+ "segments": {
+  "file": "results/live/segments/v1/segments.json",
+  "measured": [
+   {
+    "key": "google-e|50359267525:936",
+    "measured_slots": 1440,
+    "role": "tier-low",
+    "warmup_history": "results/live/calibration/v1/history_tier-low.json"
+   },
+   {
+    "key": "google-e|154812346457:180",
+    "measured_slots": 1440,
+    "role": "tier-medium",
+    "warmup_history": "results/live/calibration/v1/history_tier-medium.json"
+   },
+   {
+    "key": "google-e|47253798119:130",
+    "measured_slots": 1440,
+    "role": "tier-high",
+    "warmup_history": "results/live/calibration/v1/history_tier-high.json"
+   },
+   {
+    "key": "google-e|156608138934:377",
+    "measured_slots": 1440,
+    "role": "regime-shift",
+    "warmup_history": "results/live/calibration/v1/history_regime-shift.json"
+   }
+  ],
+  "rule": "LIVE_DESIGN_v2 section 5 (operational details fixed 25 Nov 2026)",
+  "warmup": "recorded once per segment (shipped Guaranteed requests = shipped limits, cloud tier, no maintainer) and injected as every method's history"
+ },
+ "sizing": {
+  "cpu_max_m": 2000,
+  "cpu_min_m": 50,
+  "headroom_h": 1.1,
+  "limit": "ceil(request x shipped limit/request ratio) per container and resource (VPA default), rounded up to 10 m / 4 Mi",
+  "mem_max_mi": 1024,
+  "mem_min_mi": 32,
+  "mode": "burstable",
+  "request": "clamp(ceil(h x profile p95)) rounded up to 10 m / 4 Mi, applied in place (pods/resize), re-applied after a reschedule; no actuation if unchanged"
+ },
+ "slo": {
+  "definition": "p95 end-to-end latency (from the scheduled send) <= 500 ms per 1-min window; failed requests (connection error, timeout, HTTP >= 400) count as infinite latency"
+ },
+ "testbed": {
+  "cadvisor_housekeeping": "kubelet --housekeeping-interval=1s on every node",
+  "edge_limits": "docker update --cpus 1.5 --memory 2560m; kubelet system-reserved cpu=6500m,memory=5800Mi",
+  "edge_node": "dynapm-live-it-worker3",
+  "host": "Apple M3, Docker Desktop VM 8 vCPU; mains power; no concurrent trace-replay compute",
+  "kind": "v0.33.0",
+  "kube_context": "kind-dynapm-live-it",
+  "kubectl": "v1.35.8",
+  "node_image": "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0",
+  "nodes": "control plane; 2 cloud workers; 1 edge worker",
+  "prometheus": "scrape 1 s, retention 6 h, image dynapm-system-prometheus:v7a sha256:6fb20bca6c8bd6fdb816c6e25a70136ee763e8231cf8c76184e00faf2ecd16a6",
+  "prometheus_url": "http://localhost:19090",
+  "wan": {
+   "between": "edge <-> cloud nodes only",
+   "delay_ms": 20,
+   "jitter_ms": 5,
+   "label": "emulated",
+   "rate": "100mbit",
+   "script": "live/netem.sh"
+  }
+ },
+ "title": "DynAPM v2 live Kubernetes campaign (emulated cloud-edge)"
+}
