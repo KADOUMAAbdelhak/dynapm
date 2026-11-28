@@ -36,8 +36,111 @@
   "h_rule": "smallest h in {1.1, 1.2, 1.3, 1.5} with >= 95% windows meeting the SLO under option A sizing, edge unconstrained",
   "floor_check": "share of reserved CPU core-hours at the 10 m floor <= 0.30 in the chosen-h run",
   "edge_check": ">= 3 services on the cloud tier at the end, >= 1 move at slot >= 144, no failed move, >= 95% windows (oracle, chosen h, edge_cpu)",
-  "results": null,
-  "outcome": null
+  "results": "results/live/calibration/v3-campaign2",
+  "outcome": {
+   "h": 1.1,
+   "headroom_runs": [
+    {
+     "h": 1.1,
+     "frac_ok": 0.96,
+     "n_windows": 25,
+     "failed": 102,
+     "n_requests": 12471,
+     "container_restarts": {},
+     "floor_share_cpu": 0.20296824234816496
+    },
+    {
+     "h": 1.2,
+     "frac_ok": 1.0,
+     "n_windows": 25,
+     "failed": 12,
+     "n_requests": 12471,
+     "container_restarts": {},
+     "floor_share_cpu": 0.18871429346442128
+    },
+    {
+     "h": 1.3,
+     "frac_ok": 0.96,
+     "n_windows": 25,
+     "failed": 101,
+     "n_requests": 12471,
+     "container_restarts": {},
+     "floor_share_cpu": 0.17725577733503484
+    },
+    {
+     "h": 1.5,
+     "frac_ok": 0.96,
+     "n_windows": 25,
+     "failed": 109,
+     "n_requests": 12471,
+     "container_restarts": {},
+     "floor_share_cpu": 0.16448676133921272
+    }
+   ],
+   "floor_check": {
+    "floor_share_cpu": 0.20296824234816496,
+    "max": 0.3,
+    "ok": true
+   },
+   "edge_budget": {
+    "demand_median": 0.24,
+    "demand": [
+     0.28,
+     0.26,
+     0.25,
+     0.24,
+     0.25,
+     0.25,
+     0.25,
+     0.24,
+     0.23,
+     0.23,
+     0.23,
+     0.24,
+     0.25,
+     0.24,
+     0.25,
+     0.24,
+     0.24,
+     0.24,
+     0.22,
+     0.22
+    ],
+    "budget": 0.12,
+    "edge_cpu": 0.14,
+    "system_cpu_m": 100.0,
+    "edge_node_cpus": 0.24
+   },
+   "edge_check": {
+    "on_cloud_at_end": [
+     "adservice",
+     "shippingservice",
+     "checkoutservice",
+     "emailservice",
+     "recommendationservice",
+     "cartservice",
+     "paymentservice"
+    ],
+    "n_on_cloud": 7,
+    "late_moves": 4,
+    "failed_moves": 0,
+    "frac_ok": 0.88,
+    "container_restarts": {
+     "recommendationservice": [
+      1,
+      "Error"
+     ]
+    },
+    "ok": false
+   },
+   "edge_check_deviation": {
+    "author_decision": "author 28 Nov 2026: accept as deviation (edge check 22/25 windows; windows 6 and 18 p95 spikes at redis-cart edge->cloud moves; keep h 1.1, edge_cpu 0.14)",
+    "recorded": "2026-11-28T18:43:28+0200",
+    "failed_criteria": [
+     "frac_ok"
+    ]
+   }
+  }
  },
  "decision": "author 28 Nov 2026: 12 x 2, option A, CPU floor 10 m, edge budget 0.5 x median demand, nested segments, added secondary windows 3-25",
  "dynapm_v2_frozen_design_hash": "a97d2487bc24b0b4ec8d4cf7492070398374f32fc015956c8e349aa7b87b2542",
@@ -63,11 +166,11 @@
    "placement: services on the cloud tier per refresh, moves after the second refresh"
   ]
  },
- "frozen_on": null,
+ "frozen_on": "2026-11-29",
  "hashes": {
   "configs/dynapm_v2_frozen_design.json": "97b9c8f5e6dec8fce7be37154d435e32b1f1bef9bf3f7777eb9f1f1bc72b4a3e",
   "live/calibrate.py": "2f9200fafc0050ab823c99bf1c018a02c2fc114dab2d2c5fab98f3f450817041",
-  "live/calibrate2.py": "8f17098d8c97ba81437865ffe63615ad0c78801b245de53f3cdfc124445df938",
+  "live/calibrate2.py": "e1dd62f62f0bcf518284a90a4d37543fce741ae3b0a92472d7900f8e1a8553f6",
   "live/campaign.py": "d2c06a68382ee05b3ea57355d6cb2c78fc53408c14a958ad07a44c5bc0450340",
   "live/campaign2.py": "6e9889f8f5188a5592eb00325343650ed93d4fd0d39d3216847fd1c5c7afae43",
   "live/edge_capacity.sh": "60c222a35f75e814dcca4d83531876ca636a52bcfa9dec286ee9fabb623e275d",
@@ -86,7 +189,20 @@
   "live/analyze_campaign2.py": "28a573a42adc1979f320ab9e1dde94f0a7b1d5234ab19407a30f1ee7c4399e89",
   "results/live/calibration/v1/calibration.json": "6611b0a17282bf4e16603d7f2c607a9bbf0f8bb1f4eacd191f6729e6a3344548",
   "results/live/calibration/v1/cal_usage/usage.json": "e35a7a51f911a0f9505de3b90a07c6b93b067245cfd51a35c9f36c891e37bcf5",
-  "results/live/segments/v2-campaign2/segments.json": "e035266f8048765b96e1b179571419e04fbc020d4b60e17d495a8c61bfa67c6a"
+  "results/live/segments/v2-campaign2/segments.json": "e035266f8048765b96e1b179571419e04fbc020d4b60e17d495a8c61bfa67c6a",
+  "results/live/calibration/v3-campaign2/calibration.json": "6843417ed4ebce584b8e1e202dfe11d0b6f8feeddcdc4993532f10d01fc9773a",
+  "results/live/calibration/v1/history_tier-low.json": "14a3ccead2a435e1b7889c6a8798f7bb73b7fa97b9e9b091b15ebfd8ead013fa",
+  "results/live/calibration/v1/history_tier-medium.json": "8d09b0befd8347642593b18f1443a4438f2ef1695abbc682f12915215e6181a5",
+  "results/live/calibration/v1/history_tier-high.json": "3f291d4b6542b43d9b9bb318023159df4f1dc1f74010fb4d181b9d499e822f0d",
+  "results/live/calibration/v1/history_regime-shift.json": "9531947dfde3eda208dc1ab74478ab45cae098b23db6232fc67f95eda7317d86",
+  "results/live/calibration/v3-campaign2/history_tier-low-2.json": "ab5b76efb49affa5bacbb4c34e23e0a239da4128846cb04e74c095a63980576f",
+  "results/live/calibration/v3-campaign2/history_tier-low-3.json": "9c3f972d29dc7c3290ea5eb33d572cc0d13cce7920f8ec2d99ae67b341cd9290",
+  "results/live/calibration/v3-campaign2/history_tier-medium-2.json": "e27a3f71e77b066df22dc6508ca5c09d3e8cb7284958e2109056fe4320f22275",
+  "results/live/calibration/v3-campaign2/history_tier-medium-3.json": "f21e9a578b043953417c61d5ab674ea0b2461c4f7fbd605ee31d41a6f14b83cb",
+  "results/live/calibration/v3-campaign2/history_tier-high-2.json": "168028f98d09ed171203057cc9cd5444889d251dfe4136e7cbe70f711126a918",
+  "results/live/calibration/v3-campaign2/history_tier-high-3.json": "ad26901207254c1c44b333c1b3dc7ad1139287f4268c219a362f164e35c8c336",
+  "results/live/calibration/v3-campaign2/history_regime-shift-2.json": "734778fb2ef4f729275a1d4dab88b01ac31209a5dc90289427c304f5bd523c24",
+  "results/live/calibration/v3-campaign2/history_regime-shift-3.json": "f41fbd514acdf630f4c908bfe55204651efee7021c56030f08c77d7e05402fde"
  },
  "integrity": {
   "ac3_k8s": "nothing from the ac3-k8s repository is used",
@@ -124,7 +240,7 @@
   "static-appd": "profile from the whole warm-up history, written once, never refreshed (descriptor-driven LCM)"
  },
  "placement": {
-  "edge_cpu": null,
+  "edge_cpu": 0.14,
   "edge_fill": 0.9,
   "hysteresis_refreshes": 2,
   "min_dwell_refreshes": 2,
@@ -143,8 +259,8 @@
    "emailservice"
   ],
   "rule": "greedy by fixed priority; service to edge while the sum of its applied CPU requests fits edge_cpu x edge_fill; else cloud",
-  "edge_system_cpu_m": null,
-  "edge_node_cpus": null,
+  "edge_system_cpu_m": 100.0,
+  "edge_node_cpus": 0.24,
   "need": "request",
   "budget_rule": "edge_cpu x edge_fill = 0.5 x median over refreshes of the total placement demand (sum of applied CPU requests) in the chosen-h calibration run; edge_cpu rounded up to 0.01",
   "node_capacity": "edge node allocatable CPU = Docker CPU limit = edge_cpu + CPU requests of the system pods on it"
@@ -167,91 +283,91 @@
     "key": "google-e|50359267525:936",
     "measured_slots": 1440,
     "campaign1_role": "tier-low",
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v1/history_tier-low.json"
    },
    {
     "role": "tier-low-2",
     "key": "google-e|35039731113:5491",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_tier-low-2.json"
    },
    {
     "role": "tier-low-3",
     "key": "google-e|157149640112:0",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_tier-low-3.json"
    },
    {
     "role": "tier-medium-1",
     "key": "google-e|154812346457:180",
     "measured_slots": 1440,
     "campaign1_role": "tier-medium",
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v1/history_tier-medium.json"
    },
    {
     "role": "tier-medium-2",
     "key": "google-e|145228682249:27",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_tier-medium-2.json"
    },
    {
     "role": "tier-medium-3",
     "key": "google-e|126679348193:2",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_tier-medium-3.json"
    },
    {
     "role": "tier-high-1",
     "key": "google-e|47253798119:130",
     "measured_slots": 1440,
     "campaign1_role": "tier-high",
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v1/history_tier-high.json"
    },
    {
     "role": "tier-high-2",
     "key": "google-e|47253798119:2129",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_tier-high-2.json"
    },
    {
     "role": "tier-high-3",
     "key": "google-e|47253798119:4561",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_tier-high-3.json"
    },
    {
     "role": "regime-shift-1",
     "key": "google-e|156608138934:377",
     "measured_slots": 1440,
     "campaign1_role": "regime-shift",
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v1/history_regime-shift.json"
    },
    {
     "role": "regime-shift-2",
     "key": "google-e|156608138934:159",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_regime-shift-2.json"
    },
    {
     "role": "regime-shift-3",
     "key": "google-e|156608138934:151",
     "measured_slots": 1440,
     "campaign1_role": null,
-    "warmup_history": null
+    "warmup_history": "results/live/calibration/v3-campaign2/history_regime-shift-3.json"
    }
   ],
   "warmup": "as campaign 1 (shipped Guaranteed manifest, cloud tier, no maintainer); campaign 1's four histories reused for the nested segments"
  },
  "sizing": {
   "mode": "burstable-fixed",
-  "headroom_h": null,
+  "headroom_h": 1.1,
   "cpu_min_m": 10,
   "cpu_max_m": 2000,
   "mem_min_mi": 32,
@@ -284,6 +400,10 @@
   }
  },
  "title": "DynAPM v2 live Kubernetes campaign 2 (sensitivity-powered; emulated cloud-edge)",
- "status": "draft",
- "relation_to_campaign1": "reported alongside campaign 1 (design 56dd5655...), never in place of it; campaign 1 outputs untouched"
+ "status": "frozen",
+ "relation_to_campaign1": "reported alongside campaign 1 (design 56dd5655...), never in place of it; campaign 1 outputs untouched",
+ "freeze_approval": "author 28 Nov 2026 (\"I approve freezing campaign 2 design and continue working\"); run in pieces with author-set deadlines",
+ "deviations": [
+  "calibration edge check: 22/25 windows (0.88 < 0.95) in cal_edge; windows 6 and 18 p95 spikes at redis-cart edge->cloud moves; author 28 Nov 2026: accept as deviation; h 1.1 and edge_cpu 0.14 kept"
+ ]
 }
