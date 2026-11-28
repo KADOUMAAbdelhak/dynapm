@@ -70,7 +70,7 @@ def build(cal_dir: str | None) -> dict:
                             h_rule="smallest h in {1.1, 1.2, 1.3, 1.5} with >= 95% windows meeting the SLO under option A sizing, edge unconstrained",
                             floor_check="share of reserved CPU core-hours at the 10 m floor <= 0.30 in the chosen-h run",
                             edge_check=">= 3 services on the cloud tier at the end, >= 1 move at slot >= 144, no failed move, >= 95% windows (oracle, chosen h, edge_cpu)",
-                            results=cal_dir, outcome=None if cal is None else {k: cal.get(k) for k in ("h", "headroom_runs", "floor_check", "edge_budget", "edge_check")})
+                            results=cal_dir, outcome=None if cal is None else {k: cal.get(k) for k in ("h", "headroom_runs", "floor_check", "edge_budget", "edge_check", "edge_check_deviation")})
     d["endpoints"]["secondary"] = ["SLO-violation rate over windows 3-25 (0-based indices 2-24; added, pre-declared)"] + \
         [x if x != "p95/p99 latency" else "p95 latency; p99 as median over runs, share of runs with a failure p99, request failure share"
          for x in d["endpoints"]["secondary"]] + ["placement: services on the cloud tier per refresh, moves after the second refresh"]

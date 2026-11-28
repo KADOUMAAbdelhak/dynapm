@@ -180,6 +180,8 @@ def main():
     ap.add_argument("--deadline")
     ap.add_argument("--smoke", action="store_true", help="plumbing: 150-slot runs, h 1.2, edge step, one warm-up")
     ap.add_argument("--allow-dirty", action="store_true", help="smoke only")
+    ap.add_argument("--accept-edge-deviation", metavar="AUTHOR_DECISION",
+                    help="author decision to continue past a failed edge check; recorded as a deviation in calibration.json")
     a = ap.parse_args()
     deadline = None
     if a.deadline:
@@ -248,7 +250,14 @@ def main():
         res["edge_check"] = ec; save()
         R.log(event="edge_check", **ec)
         if not ec["ok"] and not a.smoke:
-            raise C.Stop(f"edge check failed: {ec}")
+            if not a.accept_edge_deviation:
+                raise C.Stop(f"edge check failed: {ec}")
+            res["edge_check_deviation"] = dict(author_decision=a.accept_edge_deviation, recorded=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                                               failed_criteria=[k for k, bad in (("n_on_cloud", ec["n_on_cloud"] < 3),
+                                                                                 ("late_moves", ec["late_moves"] < 1),
+                                                                                 ("failed_moves", ec["failed_moves"] != 0),
+                                                                                 ("frac_ok", meta["frac_ok"] < C.SLO_FRAC)) if bad])
+            save(); R.log(event="edge_check_deviation", **res["edge_check_deviation"])
         # 5. warm-ups
         R.a.manifest = MANIFEST_WARMUP
         hist = {}
