@@ -135,6 +135,18 @@ class Maintainer2(Maintainer):
                   template_cpu_m=st.applied[0] if kind == "strategic" else None,
                   template_mem_mi=st.applied[1] if kind == "strategic" else None,
                   err=r.stderr.strip()[:200])
+        if r.returncode != 0:
+            # the new pod never became Ready (e.g. unschedulable): put the Deployment back on its tier, so the
+            # old pod keeps serving and no pod is left Pending; the service stays where it was (dwell applies)
+            kind_b, back = self.move_patch(st, st.tier)
+            tb = time.time()
+            kubectl(self.a.context, "-n", "ob", "patch", "deployment", st.name, f"--type={kind_b}", "-p", json.dumps(back))
+            rb = subprocess.run([KUBECTL, "--context", self.a.context, "-n", "ob", "rollout", "status", f"deployment/{st.name}",
+                                 "--timeout=120s"], capture_output=True, text=True)
+            self.emit(event="move_revert", service=st.name, tier=st.tier, ok=rb.returncode == 0, ready_s=time.time() - tb,
+                      slot=self.slot, err=rb.stderr.strip()[:200])
+            st.last_move_slot = self.slot
+            return
         st.tier, st.last_move_slot = tier, self.slot
         if st.profile is not None:
             self.size(st, st.profile, force=True)

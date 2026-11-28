@@ -9,9 +9,10 @@ Steps (each run: guards, fresh namespace, every service on the cloud tier):
   2. floor check on the chosen h run: share of reserved CPU core-hours at the 10 m floor <= 30%; else stop.
   3. edge budget: edge_cpu x edge_fill = 0.5 x the median over refreshes of the total placement demand
      (sum of all services' applied CPU requests) in the chosen h run; edge_cpu rounded up to 0.01 CPU and
-     applied with live/edge_capacity.sh (Docker CPU limit and allocatable CPU).
+     applied with live/edge_capacity.sh as edge_cpu + the CPU requests of the system pods already on the edge
+     node (kindnet, 100 m), so the application pods get edge_cpu both as allocatable and as Docker CPU.
   4. edge check run (oracle, chosen h, edge_cpu): at least 3 services on the cloud tier at the end, at least
-     one move after the second refresh (slot >= 144), >= 95% windows meeting the SLO; else stop.
+     one move after the second refresh (slot >= 144), no failed move, >= 95% windows meeting the SLO; else stop.
   5. warm-ups of the new segments (shipped Guaranteed manifest, cloud tier, no maintainer), as in campaign 1.
 The edge stays at edge_cpu afterwards (campaign 2 runs with it).
 
@@ -148,6 +149,19 @@ class Runner2(C.Runner):
         self.log(event="run", **{k: v for k, v in meta.items() if k != "windows"})
         return meta, usage
 
+    def system_cpu_m(self, node="dynapm-live-it-worker3") -> float:
+        """Summed CPU requests of the non-application pods scheduled on the edge node (DaemonSets)."""
+        pods = json.loads(self.K("get", "pods", "-A", "--field-selector", f"spec.nodeName={node}", "-o", "json"))["items"]
+        tot = 0.0
+        for p in pods:
+            if p["metadata"]["namespace"] == "ob":
+                continue
+            for c in p["spec"]["containers"]:
+                q = c.get("resources", {}).get("requests", {}).get("cpu")
+                if q:
+                    tot += float(q[:-1]) if q.endswith("m") else float(q) * 1000
+        return tot
+
     def set_edge(self, cpus):
         r = subprocess.run([str(HERE / "edge_capacity.sh"), CLUSTER, f"{cpus}"], capture_output=True, text=True)
         self.log(event="edge_capacity", cpus=cpus, ok=r.returncode == 0, out=r.stdout.strip()[-200:], err=r.stderr.strip()[-200:])
@@ -222,13 +236,15 @@ def main():
             raise C.Stop(f"floor-bound share {fs:.3f} > {FLOOR_MAX}")
         # 3. edge budget
         eb = edge_budget(out / f"cal_h{h}")
+        eb["system_cpu_m"] = R.system_cpu_m()
+        eb["edge_node_cpus"] = round(eb["edge_cpu"] + eb["system_cpu_m"] / 1000, 3)
         res["edge_budget"] = eb; save()
-        R.set_edge(eb["edge_cpu"])
+        R.set_edge(eb["edge_node_cpus"])
         # 4. edge check
         meta, _ = R.run("cal_edge", rates, option_a_args(h, eb["edge_cpu"], oracle))
         ec = edge_checks(out / "cal_edge")
         ec.update(frac_ok=meta["frac_ok"], container_restarts=meta.get("container_restarts"),
-                  ok=ec["n_on_cloud"] >= 3 and ec["late_moves"] >= 1 and meta["frac_ok"] >= C.SLO_FRAC)
+                  ok=ec["n_on_cloud"] >= 3 and ec["late_moves"] >= 1 and ec["failed_moves"] == 0 and meta["frac_ok"] >= C.SLO_FRAC)
         res["edge_check"] = ec; save()
         R.log(event="edge_check", **ec)
         if not ec["ok"] and not a.smoke:
@@ -252,7 +268,7 @@ def main():
             hist[s["role"]] = dict(path=str(p.relative_to(REPO)) if p.is_absolute() else str(p), sha256=sha(p), reused_from_campaign1=False)
             res["histories"] = hist; save()
         res["histories"] = hist; save()
-        R.log(event="all_done", h=h, edge_cpu=eb["edge_cpu"])
+        R.log(event="all_done", h=h, edge_cpu=eb["edge_cpu"], edge_node_cpus=eb["edge_node_cpus"])
     except C.Pause as e:
         save(); R.log(event="PAUSED", reason=str(e)); (out / "PAUSED").write_text(str(e)); sys.exit(3)
     except C.Stop as e:
