@@ -35,7 +35,7 @@
   "r_max_from": "results/live/calibration/v1 (40 req/s, kept)",
   "h_rule": "smallest h in {1.1, 1.2, 1.3, 1.5} with >= 95% windows meeting the SLO under option A sizing, edge unconstrained",
   "floor_check": "share of reserved CPU core-hours at the 10 m floor <= 0.30 in the chosen-h run",
-  "edge_check": ">= 3 services on the cloud tier at the end, >= 1 move at slot >= 144, >= 95% windows (oracle, chosen h, edge_cpu)",
+  "edge_check": ">= 3 services on the cloud tier at the end, >= 1 move at slot >= 144, no failed move, >= 95% windows (oracle, chosen h, edge_cpu)",
   "results": null,
   "outcome": null
  },
@@ -67,9 +67,9 @@
  "hashes": {
   "configs/dynapm_v2_frozen_design.json": "97b9c8f5e6dec8fce7be37154d435e32b1f1bef9bf3f7777eb9f1f1bc72b4a3e",
   "live/calibrate.py": "2f9200fafc0050ab823c99bf1c018a02c2fc114dab2d2c5fab98f3f450817041",
-  "live/calibrate2.py": "9e80e9a10c6ed0eaa5227faccf58b78b01319feb2793c4b121082894de4b69e6",
+  "live/calibrate2.py": "8f17098d8c97ba81437865ffe63615ad0c78801b245de53f3cdfc124445df938",
   "live/campaign.py": "d2c06a68382ee05b3ea57355d6cb2c78fc53408c14a958ad07a44c5bc0450340",
-  "live/campaign2.py": "07f14f302390678f0c6f11851cdfbd7f0feab4b036effab9bc51e38c9bc4a1ae",
+  "live/campaign2.py": "6e9889f8f5188a5592eb00325343650ed93d4fd0d39d3216847fd1c5c7afae43",
   "live/edge_capacity.sh": "60c222a35f75e814dcca4d83531876ca636a52bcfa9dec286ee9fabb623e275d",
   "live/k8s/applicationprofile-crd.yaml": "107b8a1bbcf86a010fbc89e937b961cac5a40de05295d584ae4598d08232cfee",
   "live/k8s/kind-cloud-edge.yaml": "dacf97ebaa34c1b553ea40564e5ecf38a7cfc788d4554ca74cf1a9e686ec65eb",
@@ -78,7 +78,7 @@
   "live/k8s/prometheus.yaml": "7a9fe9ac20e58e523f32005c45283bf19978fa487ee61745fc3388d6a6c9bab7",
   "live/loadgen.py": "413808271a68cf3f87f07e2abbbc39b492a8d9019e40a904abb16bb08243b255",
   "live/maintainer.py": "ca6cd64dceafde2af42d3a3ec1dead82b730b4a5e9c2b2a19e4675d2ac906bca",
-  "live/maintainer2.py": "bbcbb97b57fa50d0c32648e43ef60bfabe23dcc524275e4e748a76f0bc02f520",
+  "live/maintainer2.py": "b20360c34cb8de8b9ed42404130786ebcaf257a234d99bdc9fc647fd50cf007e",
   "live/netem.sh": "479e120ea3996b06b4f5187acc3b5c663629fc722179219a47fca7a6289e7bb4",
   "live/telemetry.py": "8ee6f376353435007e59979e90cb1646c05a4d95f850857cb39a1ebbc6210890",
   "live/analyze_campaign.py": "d36a6174e318e24ec509253b3a8a99c692e7a52b127ecf46327f6f17eb81cc12",
@@ -128,7 +128,7 @@
   "edge_fill": 0.9,
   "hysteresis_refreshes": 2,
   "min_dwell_refreshes": 2,
-  "move": "patch Deployment nodeSelector and template resources (applied requests/limits); wait for rollout; re-apply sizing",
+  "move": "patch Deployment nodeSelector and template resources (applied requests/limits); wait for rollout (120 s); re-apply sizing; a move whose pod is not Ready in 120 s is reverted to the previous tier",
   "priority": [
    "frontend",
    "currencyservice",
@@ -143,8 +143,11 @@
    "emailservice"
   ],
   "rule": "greedy by fixed priority; service to edge while the sum of its applied CPU requests fits edge_cpu x edge_fill; else cloud",
+  "edge_system_cpu_m": null,
+  "edge_node_cpus": null,
   "need": "request",
-  "budget_rule": "edge_cpu x edge_fill = 0.5 x median over refreshes of the total placement demand (sum of applied CPU requests) in the chosen-h calibration run; edge_cpu rounded up to 0.01"
+  "budget_rule": "edge_cpu x edge_fill = 0.5 x median over refreshes of the total placement demand (sum of applied CPU requests) in the chosen-h calibration run; edge_cpu rounded up to 0.01",
+  "node_capacity": "edge node allocatable CPU = Docker CPU limit = edge_cpu + CPU requests of the system pods on it"
  },
  "prose_design": "LIVE_DESIGN_v2.md (local manuscript repo), section 12; sections 1-11 unchanged where not stated",
  "question": "Does a maintained, forecast-valued profile change what two LCM consumers (sizing, placement) do, and with what effect on service levels and resources, compared with a static descriptor (AppD-style) and an observation-window profile (PW-6h)?",
