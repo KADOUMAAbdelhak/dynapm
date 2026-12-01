@@ -6,7 +6,7 @@ The confirmatory work is cut into pieces that each finish in well under an hour:
   merge  once all pieces of a (model, corpus) exist: union, checked complete and disjoint (task52 merge)
   eval   single-candidate scoring of the merged predictions (task52 eval)
 Two lanes run side by side: 'cpu' (DLinear, iTransformer, all evals) and 'gpu' (PatchTST, Chronos-2).
-A piece starts only if its estimate fits before --until; finished pieces (manifest present) are skipped,
+A piece starts only if its estimate fits before --until (otherwise the next pieces are tried); finished pieces (manifest present) are skipped,
 so the queue resumes after any interruption, and a piece cut short is moved aside as .incomplete-<time>.
 Results do not depend on how the work is cut (seeds depend only on the fold; FM forecasts only on the item).
 
@@ -154,8 +154,8 @@ def run(args):
         est = estimate(p, ledger())
         left = (until - dt.datetime.now()).total_seconds() / 60
         if est * SAFETY > left:
-            print(f"stop: next piece {p['corpus']} {p['tag']} needs ~{est:.0f} min, {left:.0f} min left", flush=True)
-            return
+            print(f"skip for now: {p['corpus']} {p['tag']} needs ~{est:.0f} min, {left:.0f} min left", flush=True)
+            continue
         d = OUT / p["corpus"] / p["stage"] / p["tag"]
         if d.exists():
             d.rename(d.with_name(d.name + ".incomplete-" + time.strftime("%Y%m%d%H%M%S")))
