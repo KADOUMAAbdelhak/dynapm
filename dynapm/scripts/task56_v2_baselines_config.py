@@ -56,7 +56,8 @@ def record():
                            "configuration)", vms="18 development VMs", rule="mean development fidelity rank over the "
                     "four fields, ties broken by lower total fit time", models=tuning,
                     note="one PatchTST configuration (layers 3, lr 3e-4, patch 12, width 64) ran across a 19-minute "
-                         "lid-closed sleep (2026-12-01 08:56-09:15); its fit time, used only to break ties, is inflated"),
+                         "lid-closed sleep (2026-12-01 08:56-09:15) and was paused at the author's request from 10:28 "
+                         "to 13:42; its fit time, used only to break ties, is inflated"),
         foundation_model=dict(p95_level=level, choice_rule="p95 MAE on the development VMs; the two resources' p95 "
                               "MAEs combined by mean rank (the mean of the two MAEs gives the same level)",
                               dev_p95_mae={str(k): dict(cpu=round(float(v.cpu_p95_mae), 4), mem=round(float(v.mem_p95_mae), 4))
