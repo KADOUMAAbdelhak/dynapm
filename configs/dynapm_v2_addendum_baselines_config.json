@@ -1,0 +1,86 @@
+{
+ "title": "Configuration record of the modern-baselines addendum (family F3)",
+ "addendum_hash": "b43d74ab5869bf67f182839b32970c50f21f6b59199f49d3bb6a3e53d811e7f9",
+ "written": "2026-12-01 14:42 EET",
+ "trained_models": {
+  "dlinear": {
+   "lr": 0.0003
+  },
+  "itransformer": {
+   "layers": 2,
+   "lr": 0.0003,
+   "width": 32
+  },
+  "patchtst": {
+   "layers": 2,
+   "lr": 0.001,
+   "patch_len_h": 12,
+   "width": 64
+  },
+  "policy": "weekly",
+  "drift_inst": "not run: the development benchmark showed the weekly policy alone needs about a day of compute, so the addendum's 'only if compute fits' condition is not met"
+ },
+ "tuning": {
+  "policy": "never (one fit per trace and fold at the first training time; the same fits for every configuration)",
+  "vms": "18 development VMs",
+  "rule": "mean development fidelity rank over the four fields, ties broken by lower total fit time",
+  "models": {
+   "dlinear": {
+    "table": "results/v2_baselines/materna/tuning/dlinear.csv",
+    "table_sha256": "f9f64b58e14c6055d060cc3d0dd62f308f36c3a9b1029950309feff32d2af754",
+    "n_configurations": 2,
+    "chosen_mean_rank": 1.25,
+    "tie_broken_by_fit_time": []
+   },
+   "itransformer": {
+    "table": "results/v2_baselines/materna/tuning/itransformer.csv",
+    "table_sha256": "3af2c298a1a184ba3f35e82e9d50df67eb63cf910e02a88e41b57e07d656fd39",
+    "n_configurations": 8,
+    "chosen_mean_rank": 3.0,
+    "tie_broken_by_fit_time": [
+     {
+      "layers": 2,
+      "lr": 0.0003,
+      "width": 64
+     }
+    ]
+   },
+   "patchtst": {
+    "table": "results/v2_baselines/materna/tuning/patchtst.csv",
+    "table_sha256": "2864f13c357e89520fec758ffab930b84aebbb39a5b41f744848c45e3f46c7ea",
+    "n_configurations": 16,
+    "chosen_mean_rank": 2.75,
+    "tie_broken_by_fit_time": []
+   }
+  },
+  "note": "one PatchTST configuration (layers 3, lr 3e-4, patch 12, width 64) ran across a 19-minute lid-closed sleep (2026-12-01 08:56-09:15) and was paused at the author's request from 10:28 to 13:42; its fit time, used only to break ties, is inflated"
+ },
+ "foundation_model": {
+  "p95_level": 0.8,
+  "choice_rule": "p95 MAE on the development VMs; the two resources' p95 MAEs combined by mean rank (the mean of the two MAEs gives the same level)",
+  "dev_p95_mae": {
+   "0.5": {
+    "cpu": 0.5556,
+    "mem": 1.6377
+   },
+   "0.7": {
+    "cpu": 0.3908,
+    "mem": 1.0687
+   },
+   "0.8": {
+    "cpu": 0.4164,
+    "mem": 0.8595
+   },
+   "0.9": {
+    "cpu": 0.6272,
+    "mem": 1.0549
+   }
+  },
+  "second_model": "TiRex not run: no development benchmark of TiRex was made, so the addendum's inclusion condition (< 3 h for all corpora) was not shown"
+ },
+ "execution": {
+  "pieces": "training per trace/cell and fold, Chronos-2 per chunk of instances, merged with a completeness and disjointness check (task52 merge, task55 queue); seeds depend only on the fold, so pieces equal a single run (bit-identical in a development check)",
+  "offline": "HF_HUB_OFFLINE=1; pinned weights from the local cache",
+  "timing": "pieces whose wall time spans a sleep are flagged in results/v2_baselines/queue/ledger.csv"
+ }
+}
