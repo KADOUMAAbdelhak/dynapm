@@ -30,7 +30,7 @@ OUT = REPO / "results/v2_baselines"
 QDIR = OUT / "queue"
 LEDGER = QDIR / "ledger.csv"
 CORPORA = ("materna", "google-e", "google-g")
-LANES = {"cpu": ("dlinear", "itransformer"), "gpu": ("chronos2", "patchtst")}
+LANES = {"cpu": ("dlinear", "itransformer"), "gpu": ("patchtst", "chronos2")}
 FM_CHUNKS = {"materna": 10, "google-e": 5, "google-g": 5}
 # prior estimates in minutes (weekly-policy development benchmark, +30% for the larger cohort);
 # replaced by the largest observed time of the same kind once one has run
