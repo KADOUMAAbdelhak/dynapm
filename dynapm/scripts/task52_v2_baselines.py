@@ -9,6 +9,10 @@ Stages:
   fm     --corpus C --scope S             Chronos-2 quantile paths at commit slots of the served items
   train  --corpus C --scope S --model M --policy P [--cfg JSON]   cross-fitted trained model
   eval   --corpus C --scope S --preds name=path ...               single-candidate scores
+  merge  --corpus C --scope S --stage-of fm|train --parts tag ...  union of pieces (checked complete, disjoint)
+Pieces: train --group G --fold F runs one trace/cell and fold; fm --chunk i/N runs every N-th served item
+(sorted keys). Seeds depend only on the fold and FM forecasts only on the item, so the merged pieces equal
+one full run; merge refuses gaps and overlaps.
 Outputs: results/v2_baselines/<corpus>/<stage>/<tag>/ with manifest.json.
 """
 from __future__ import annotations
@@ -164,6 +168,60 @@ def _items(corpus, tag):
         return pickle.load(f)
 
 
+# ------------------------------------------------------------------ pieces
+def fm_chunk(served, chunk):
+    served = sorted(served, key=lambda it: it.key)
+    if not chunk:
+        return served
+    i, n = map(int, chunk.split("/"))
+    return served[i::n]
+
+
+def train_pieces(items, keys):
+    """(group, fold) pairs that serve at least one scoped instance, in run order."""
+    from dynapm.v2.global_model import N_FOLDS
+    return [(g, f) for g in sorted({it.group for it in items}) for f in range(N_FOLDS)
+            if any(it.group == g and it.fold == f and it.key in keys for it in items)]
+
+
+def stage_merge(args, add, conf):
+    items = _items(args.corpus, args.prep)
+    keys = served_keys(args.corpus, args.scope, items)
+    preds, logs, parts = {}, [], {}
+    for tag in args.parts:
+        d = OUT / args.corpus / args.stage_of / tag
+        m = json.loads((d / "manifest.json").read_text())
+        if m["args"]["scope"] != args.scope:
+            raise SystemExit(f"{tag}: scope {m['args']['scope']}")
+        with open(d / "predictions.pkl", "rb") as f:
+            p = pickle.load(f)
+        if set(p) & set(preds):
+            raise SystemExit(f"{tag}: overlapping instances")
+        preds.update(p)
+        if (d / "logs.json").exists():
+            logs += json.loads((d / "logs.json").read_text())
+        parts[tag] = dict(sha256=m["outputs"]["predictions.pkl"], args=m["args"], wall_s=m.get("wall_s"),
+                          source_commit=m["source_commit"], config_hash=m.get("config_hash"))
+    if args.stage_of == "train":
+        got = sorted((l["group"], l["fold"]) for l in logs)
+        if got != sorted(train_pieces(items, keys)):
+            raise SystemExit(f"train pieces incomplete or duplicated: {len(got)} of {len(train_pieces(items, keys))}")
+        if len({json.dumps(v["args"].get("cfg")) for v in parts.values()}) != 1 or \
+           len({(v["args"]["model"], v["args"]["policy"]) for v in parts.values()}) != 1:
+            raise SystemExit("pieces differ in model, policy or configuration")
+    want = {it.key for it in items if it.key in keys} if args.stage_of == "fm" else \
+           {it.key for it in items if it.key in keys and (it.group, it.fold) in set(train_pieces(items, keys))}
+    if set(preds) != want:
+        raise SystemExit(f"merged instances {len(preds)} != expected {len(want)}")
+    out = _out(args.corpus, args.stage_of, args.tag)
+    with open(out / "predictions.pkl", "wb") as f:
+        pickle.dump(preds, f, protocol=5)
+    if logs:
+        (out / "logs.json").write_text(json.dumps(logs, default=float))
+    _manifest(out, args, dict(merged_from=parts, n_served=len(preds)))
+    print("merged", len(args.parts), "pieces,", len(preds), "instances")
+
+
 # ------------------------------------------------------------------ fm
 def stage_fm(args, add, conf):
     import torch
@@ -172,7 +230,7 @@ def stage_fm(args, add, conf):
     from dynapm.v2.arrays import RESOURCES
     items = _items(args.corpus, args.prep)
     keys = served_keys(args.corpus, args.scope, items)
-    served = [it for it in items if it.key in keys]
+    served = fm_chunk([it for it in items if it.key in keys], args.chunk)
     fmr = add["foundation_model"]
     pipe = Chronos2Pipeline.from_pretrained("amazon/chronos-2", revision=fmr["revision"], device_map=args.device)
     out = _out(args.corpus, "fm", args.tag); t0 = time.time(); c0 = time.process_time()
@@ -218,8 +276,12 @@ def stage_train(args, add, conf):
         gi = [it for it in items if it.group == group]
         start = min(int(it.t.min()) for it in gi); end = max(int(it.t.max()) for it in gi)
         tau0 = (start + 7 * DAY_MIN) // 60 * 60
+        if args.group is not None and group != args.group:
+            continue
         for fold in range(N_FOLDS):
             if not any(it.key in keys and it.fold == fold for it in gi):
+                continue
+            if args.fold is not None and fold != args.fold:
                 continue
             # serve only the scoped instances; train on all other-fold pool instances (as the global model)
             pool = [it for it in gi if it.fold != fold or it.key in keys]
@@ -304,7 +366,7 @@ def stage_eval(args, add, conf):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("prep", "fm", "train", "eval"))
+    ap.add_argument("stage", choices=("prep", "fm", "train", "eval", "merge"))
     ap.add_argument("--corpus", choices=("materna", "google-e", "google-g"), required=True)
     ap.add_argument("--scope", choices=("dev", "confirmatory"), default="dev")
     ap.add_argument("--tag", required=True)
@@ -317,9 +379,14 @@ def main():
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--preds", nargs="*", default=[])
+    ap.add_argument("--group", help="train: one trace (Materna) or cell group only")
+    ap.add_argument("--fold", type=int, help="train: one fold only")
+    ap.add_argument("--chunk", help="fm: i/N, every N-th served item from i (sorted keys)")
+    ap.add_argument("--stage-of", choices=("fm", "train"), help="merge: which stage's pieces")
+    ap.add_argument("--parts", nargs="*", default=[], help="merge: piece tags")
     args = ap.parse_args()
     add, conf = verify(args.scope)
-    {"prep": stage_prep, "fm": stage_fm, "train": stage_train, "eval": stage_eval}[args.stage](args, add, conf)
+    {"prep": stage_prep, "fm": stage_fm, "train": stage_train, "eval": stage_eval, "merge": stage_merge}[args.stage](args, add, conf)
 
 
 if __name__ == "__main__":
