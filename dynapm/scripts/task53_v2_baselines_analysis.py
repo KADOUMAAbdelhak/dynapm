@@ -4,6 +4,7 @@ and Holm within F3 per corpus (task49 functions, unchanged). Written before any 
 output of the modern baselines exists.
 
   python dynapm/scripts/task53_v2_baselines_analysis.py --tag main --eval materna=<tag> google-e=<tag> google-g=<tag>
+  (a corpus may name several eval tags joined with '+', e.g. materna=conf-dlinear+conf-patchtst)
 """
 from __future__ import annotations
 
@@ -76,11 +77,15 @@ def main():
     t0, allres, inputs = time.time(), [], {}
     for spec in args.eval:
         c, tag = spec.split("=")
-        p_new = T52.OUT / c / "eval" / tag / "rows.parquet"
+        # several eval tags (one per model) may be joined with '+'; they are read together so that all
+        # modern baselines of a corpus form one Holm family, as if scored in a single eval run
+        p_news = [T52.OUT / c / "eval" / t / "rows.parquet" for t in tag.split("+")]
         p_main = T47.OUT / c / "eval" / "main" / "rows.parquet"
-        inputs[c] = {str(p_new): hashlib.sha256(p_new.read_bytes()).hexdigest(),
-                     str(p_main): hashlib.sha256(p_main.read_bytes()).hexdigest()}
-        rows = pd.concat([pd.read_parquet(p_main), pd.read_parquet(p_new)], ignore_index=True)
+        inputs[c] = {str(q): hashlib.sha256(q.read_bytes()).hexdigest() for q in [*p_news, p_main]}
+        new = pd.concat([pd.read_parquet(q) for q in p_news], ignore_index=True)
+        if new.duplicated(["method", "trace", "vm_id"]).any() or new.method.isin(pd.read_parquet(p_main).method).any():
+            raise SystemExit(f"{c}: overlapping methods across eval inputs")
+        rows = pd.concat([pd.read_parquet(p_main), new], ignore_index=True)
         rows["key"] = rows.trace + "|" + rows.vm_id
         keys = rows[rows.method == "dynapm_v2"].key.to_numpy()
         rows = rows[rows.key.isin(keys)]
