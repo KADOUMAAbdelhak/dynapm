@@ -16,6 +16,10 @@ All runs are offline (HF_HUB_OFFLINE=1): the pinned Chronos-2 weights are read f
 
   python dynapm/scripts/task55_v2_baselines_queue.py status
   python dynapm/scripts/task55_v2_baselines_queue.py run --lane cpu --until 13:40
+  python dynapm/scripts/task55_v2_baselines_queue.py run --lane gpu --until 13:40 --policy never
+
+--policy never (addendum descriptive 'never vs weekly'): the trained models only, one fit per fold; tags carry
+'-never' and the pieces have their own ledger (ledger-never.csv).
 """
 from __future__ import annotations
 
@@ -44,8 +48,12 @@ def env():
     return e
 
 
+POLICY = "weekly"
+
+
 def pieces():
     """Every unit of confirmatory work in run order, with its lane."""
+    sfx = "" if POLICY == "weekly" else f"-{POLICY}"
     from dynapm.scripts import task52_v2_baselines as T52m
     T52m.verify("dev")
     out = []
@@ -55,6 +63,8 @@ def pieces():
                 items = T52m._items(c, "v1")
                 keys = T52m.served_keys(c, "confirmatory", items)
                 parts = []
+                if model == "chronos2" and POLICY != "weekly":
+                    continue
                 if model == "chronos2":
                     n = FM_CHUNKS[c]
                     for i in range(n):
@@ -67,20 +77,20 @@ def pieces():
                 else:
                     dev = "mps" if lane == "gpu" else "cpu"
                     for g, f in T52m.train_pieces(items, keys):
-                        tag = f"conf-{model}-{g}-f{f}"
+                        tag = f"conf-{model}{sfx}-{g}-f{f}"
                         parts.append(tag)
                         out.append(dict(lane=lane, kind="train", model=model, corpus=c, tag=tag, stage="train",
                                         cmd=["train", "--corpus", c, "--scope", "confirmatory", "--model", model,
-                                             "--policy", "weekly", "--tag", tag, "--group", g, "--fold", str(f),
+                                             "--policy", POLICY, "--tag", tag, "--group", g, "--fold", str(f),
                                              "--device", dev]))
                     stage = "train"
-                merged = f"conf-{model}"
+                merged = f"conf-{model}{sfx}"
                 out.append(dict(lane=lane, kind="merge", model=model, corpus=c, tag=merged, stage=stage,
                                 cmd=["merge", "--corpus", c, "--scope", "confirmatory", "--stage-of", stage,
                                      "--tag", merged, "--parts", *parts]))
                 pred = OUT / c / stage / merged / "predictions.pkl"
-                out.append(dict(lane="cpu", kind="eval", model=model, corpus=c, tag=f"conf-{model}", stage="eval",
-                                cmd=["eval", "--corpus", c, "--scope", "confirmatory", "--tag", f"conf-{model}",
+                out.append(dict(lane="cpu", kind="eval", model=model, corpus=c, tag=merged, stage="eval",
+                                cmd=["eval", "--corpus", c, "--scope", "confirmatory", "--tag", merged,
                                                  "--workers", "4", "--preds", f"{model}={pred}"]))
     return out
 
@@ -194,7 +204,12 @@ def main():
     ap.add_argument("action", choices=("run", "status"))
     ap.add_argument("--lane", choices=tuple(LANES))
     ap.add_argument("--until", help="HH:MM local time; no piece starts unless it should finish before this")
+    ap.add_argument("--policy", choices=("weekly", "never"), default="weekly")
     a = ap.parse_args()
+    global POLICY, LEDGER
+    POLICY = a.policy
+    if POLICY != "weekly":
+        LEDGER = QDIR / f"ledger-{POLICY}.csv"
     {"run": run, "status": status}[a.action](a)
 
 
