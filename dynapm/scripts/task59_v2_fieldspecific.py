@@ -102,6 +102,7 @@ def replay(a):
     if sel["rule_sha256"] != h:
         raise SystemExit("selection record was made under another rule")
     src = sel["chosen_p95_source"]
+    T47.STATE = T47.verify_freeze()
     st = T47.STATE["design"]["statistics"]; B, seed, mre = st["bootstrap_B"], st["bootstrap_seed"], st["mre"]
     out = OUT / a.tag; out.mkdir(parents=True, exist_ok=False)
     res, desc = [], []
