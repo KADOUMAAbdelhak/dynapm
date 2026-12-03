@@ -29,10 +29,12 @@ FAIL_S, PRE_S, POST_S = 5.0, 30.0, 45.0
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--runs", help="run directory (default: campaign 2 main)")
+    ap.add_argument("--pattern", default="r*_rep*")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=False)
     rows = []
-    for name, run, ev, req in runs():
+    for name, run, ev, req in runs(a.runs, a.pattern):
         mv = [e for e in ev if e["event"] == "move" and e["ok"]]
         starts = [e["wall"] - e["ready_s"] - run["t0"] for e in mv]
         for e, t0 in zip(mv, starts):

@@ -63,8 +63,8 @@ def phase_bounds(name, lo, hi, ready):
     return ready + lo, ready + hi
 
 
-def runs():
-    for d in sorted(RUNS.glob("r*_rep*")):
+def runs(root=None, pattern="r*_rep*"):
+    for d in sorted(Path(root or RUNS).glob(pattern)):
         if not (d / "manifest.json").exists():
             continue
         run = json.loads((d / "run.json").read_text())

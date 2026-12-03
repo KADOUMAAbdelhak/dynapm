@@ -128,6 +128,8 @@ class Maintainer3(Maintainer2):
             self.model_load_s = time.time() - t
         self.moves = queue.Queue()
         self.mover = threading.Thread(target=self._move_worker, daemon=True); self.mover.start()
+        if a.probe_interval_s:
+            threading.Thread(target=self._probe, daemon=True).start()
         self.emit(event="c3_start", K=self.K, horizon_s=self.horizon_s, rtt_s=a.cross_rtt_s, pinned=PINNED,
                   model_load_s=self.model_load_s, global_model=a.global_model)
 
@@ -195,9 +197,29 @@ class Maintainer3(Maintainer2):
         for m in mand + opt:
             self.moves.put(m)
 
+    def _probe(self):
+        """Move-cost calibration only (DESIGN_v2_campaign3 3b.7): from --probe-start-slot, one move every
+        --probe-interval-s, services in priority order except pinned ones, each to the other tier."""
+        order = [s for s in self.a.edge_priority.split(",") if s in self.svc and s not in PINNED]
+        while self.t0 is None:
+            time.sleep(0.5)
+        nxt = self.t0 + self.a.probe_start_slot * self.a.slot_seconds
+        i = 0
+        while nxt < self.t0 + (self.a.slots - 60) * self.a.slot_seconds:
+            time.sleep(max(0.0, nxt - time.time()))
+            while not self.moves.empty() or self.moving:
+                time.sleep(0.5)
+            st = self.svc[order[i % len(order)]]
+            self.moves.put((st, "edge" if st.tier == "cloud" else "cloud"))
+            self.emit(event="probe_move", service=st.name, slot=self.slot)
+            i += 1; nxt += self.a.probe_interval_s
+
+    moving = False
+
     def _move_worker(self):
         while True:
             st, tier = self.moves.get()
+            self.moving = True
             self.move(st, tier)
             t = time.time()
             while time.time() - t < 60:               # wait until the old pod is gone (drained)
@@ -206,6 +228,7 @@ class Maintainer3(Maintainer2):
                     break
                 time.sleep(1)
             self.emit(event="move_drained", service=st.name, drain_s=time.time() - t, slot=self.slot)
+            self.moving = False
 
 
 def parser():
@@ -216,6 +239,8 @@ def parser():
     ap.add_argument("--move-cost", required=True, help="K_by_service.csv from live/move_cost_calibration.py")
     ap.add_argument("--cross-rtt-s", type=float, required=True, help="edge-cloud round trip measured at bring-up")
     ap.add_argument("--global-model", help="directory with learner.pkl (dynapm-fs)")
+    ap.add_argument("--probe-interval-s", type=float, default=0.0, help="move-cost calibration only (3b.7)")
+    ap.add_argument("--probe-start-slot", type=int, default=144)
     return ap
 
 
