@@ -1,0 +1,19 @@
+{
+ "title": "Field-specific DynAPM configuration: selection rule (exploratory)",
+ "classification": "EXPLORATORY: chosen after the confirmatory outcomes of its components (main design F1/F2 and addendum F3) had been seen; no confirmatory claim is made for it",
+ "written_before": "any development comparison of p95 sources and any replay of the composed configuration",
+ "configuration": {
+  "class_fields": "served by the frozen skill gate exactly as in dynapm_v2 (cpu_class, memory_class)",
+  "p95_fields": "served by one learned model, the same for cpu_p95 and mem_p95, on the 6-hour refresh grid, persistence fallback where unavailable (as only:<model>)"
+ },
+ "p95_candidates": {
+  "lgbm_global[drift_inst]": "main design's learned candidate with its frozen retraining policy (development rows: results/v2_confirmatory/materna/eval/devcheck)",
+  "dlinear": "weekly policy, frozen configuration record (lr 3e-4); development rows eval/dev-dlinear-weekly",
+  "itransformer": "weekly policy, frozen configuration record (layers 2, lr 3e-4, width 32); development rows eval/dev-itransformer-weekly",
+  "chronos2": "zero-shot, p95 level 0.8 from the frozen configuration record; development rows eval/fm-dev (only:chronos2@0.8)",
+  "excluded": "patchtst: no development run under the weekly policy; running one would take about 8-10 GPU hours (author decision 2026-12-03: exclude, stated as a limitation)"
+ },
+ "selection_rule": "on the 18 Materna development VMs: rank the candidates by the development mean of cpu_p95_mae and of mem_p95_mae (lower is better, average ranks for ties); choose the lowest mean of the two ranks; remaining ties broken by lower training+inference wall time per instance-day; the same choice is used for every corpus and for the live campaign",
+ "composition": "the endpoints are scored per field at the same verified reads (dynapm.v2.simulate.score), so the composed configuration's class endpoints equal dynapm_v2's and its p95 endpoints equal only:<chosen>'s on every instance; per-field value changes add up the same way; refresh events are dynapm_v2's (both on the same 6-hour grid)",
+ "reporting": "against persistence, PW-6h, dynapm_v2 and the Amendment-2 oracle, on all three corpora, with paired differences, the CI rule of the main design as description (no Holm family, no verdict claims), medians next to means, and cost per instance-day (gate + chosen model)"
+}
